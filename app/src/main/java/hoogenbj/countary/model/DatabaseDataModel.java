@@ -95,13 +95,14 @@ public class DatabaseDataModel implements DataModel {
 
     private void executeStatements(Connection connection, List<String> statements) throws SQLException {
         try (Statement statement = connection.createStatement()) {
-            statements.forEach(s -> {
+            for (String s : statements) {
                 try {
                     statement.executeUpdate(s);
                 } catch (SQLException e) {
-                    throw new RuntimeException("Unable to execute statement: " + s, e);
+                    // Name the failing statement, but keep SQLite's state and error code for callers that check them.
+                    throw new SQLException("Unable to execute statement: " + s, e.getSQLState(), e.getErrorCode(), e);
                 }
-            });
+            }
         }
     }
 
@@ -619,37 +620,27 @@ public class DatabaseDataModel implements DataModel {
         }
     }
 
+    /**
+     * The full-text search indexes. They are FTS5 tables with external content, kept up to date by triggers.
+     */
+    static final List<String> VIRTUAL_TABLES = List.of("account_idx", "budget_idx", "item_idx", "tag_idx", "transactions_idx");
+
+    /**
+     * Rebuilds every search index from its content table. Rather than first detecting which indexes are corrupt,
+     * which depends on the error code SQLite reports, all of them are rebuilt; that is quick for a personal database.
+     * The rebuilds run in one transaction, so either all indexes are rebuilt or none are.
+     */
     @Override
-    public void rebuildVirtualTables(UserInterface userInterface) {
-        Set<String> virtualTables = Set.of("account_idx", "budget_idx", "item_idx", "tag_idx", "transactions_idx");
-        virtualTables.forEach(vt -> {
-            try {
-                if (isVirtualTableCorrupt(vt)) {
-                    rebuildVirtualTable(vt);
-                    userInterface.showNotification(String.format("Rebuilt virtual table %s", vt));
-                }
-            } catch (SQLException e) {
-                throw new RuntimeException(e);
+    public void rebuildVirtualTables(UserInterface userInterface) throws SQLException {
+        try (Connection connection = DriverManager.getConnection(settings.getDatabaseUrl(), connectionProperties);
+             Statement statement = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            for (String table : VIRTUAL_TABLES) {
+                statement.executeUpdate(String.format("insert into %s(%s) values('rebuild')", table, table));
             }
-        });
-    }
-
-    private void rebuildVirtualTable(String vt) throws SQLException {
-        String query = String.format("insert into %s(%s) values('rebuild')", vt, vt);
-        executeStatements(List.of(query));
-    }
-
-    private boolean isVirtualTableCorrupt(String vt) throws SQLException {
-        String query = String.format("insert into %s(%s) values('integrity-check')", vt, vt);
-        try {
-            executeStatements(List.of(query));
-        } catch (SQLException e) {
-            if (e.getErrorCode() == SQLITE_CORRUPT_VTAB.code) {
-                return true;
-            } else
-                throw e;
+            connection.commit();
         }
-        return false;
+        userInterface.showNotification("Rebuilt the search indexes: " + String.join(", ", VIRTUAL_TABLES));
     }
 
     @Override

@@ -83,7 +83,7 @@ public class DatabasesWorksheetController implements ControllerHelpers {
         try {
             model.rebuildVirtualTables(userInterface);
         } catch (SQLException e) {
-            throw new RuntimeException("Error rebuilding virtual tables", e);
+            userInterface.showError("Unable to rebuild the search indexes: " + e.getMessage());
         }
     }
 }

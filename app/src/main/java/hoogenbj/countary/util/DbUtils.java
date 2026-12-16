@@ -20,6 +20,7 @@ import hoogenbj.countary.app.Settings;
 import hoogenbj.countary.app.UserInterface;
 import hoogenbj.countary.model.DataModel;
 import org.apache.commons.io.IOUtils;
+import org.sqlite.SQLiteException;
 
 import java.io.File;
 import java.io.IOException;
@@ -165,10 +166,26 @@ public class DbUtils {
         return null;
     }
 
+    /**
+     * Whether the error is SQLite's "content in the virtual table is corrupt", i.e. a damaged search index.
+     * <p>
+     * sqlite-jdbc's {@link SQLException#getErrorCode()} gives only the primary result code, SQLITE_CORRUPT (11),
+     * which also covers a corrupt database file. The extended code SQLITE_CORRUPT_VTAB is available from
+     * {@link SQLiteException#getResultCode()}, so look for the SQLiteException, which may be the cause of a wrapping
+     * exception.
+     */
+    static boolean isCorruptVirtualTable(SQLException e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof SQLiteException sqliteException)
+                return sqliteException.getResultCode() == SQLITE_CORRUPT_VTAB;
+        }
+        return false;
+    }
+
     public static void handleException(UserInterface userInterface, String record, SQLException e) {
         if (e.getErrorCode() == SQLITE_CONSTRAINT.code) {
             userInterface.showError(String.format("A %s with that name already exists", record));
-        } else if (e.getErrorCode() == SQLITE_CORRUPT_VTAB.code) {
+        } else if (isCorruptVirtualTable(e)) {
             userInterface.showError(String.format("%s. Rebuild virtual tables", SQLITE_CORRUPT_VTAB.message));
         } else {
             throw new RuntimeException(String.format("Unable to create %s", record), e);
