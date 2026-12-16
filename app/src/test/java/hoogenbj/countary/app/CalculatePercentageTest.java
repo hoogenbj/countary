@@ -1,0 +1,40 @@
+/*
+ * Copyright (c) 2026. Johan Hoogenboezem
+ *
+ *    Licensed under the Apache License, Version 2.0 (the "License");
+ *    you may not use this file except in compliance with the License.
+ *    You may obtain a copy of the License at
+ *
+ *        http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *    Unless required by applicable law or agreed to in writing, software
+ *    distributed under the License is distributed on an "AS IS" BASIS,
+ *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *    See the License for the specific language governing permissions and
+ *    limitations under the License.
+ */
+
+package hoogenbj.countary.app;
+
+import javafx.embed.swing.JFXPanel;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+public class CalculatePercentageTest {
+    @BeforeAll
+    static void beforeAll() {
+        new JFXPanel(); // starts the JavaFX toolkit
+    }
+
+    @Test
+    public void percentageHasTwoDecimals() {
+        // 374.30 of 1000.00 is 37.43%, not 37.00%.
+        assertEquals(new BigDecimal("37.43"), CalculateDlgController.percentage(new BigDecimal("374.30"), new BigDecimal("1000.00")));
+        assertEquals(new BigDecimal("33.33"), CalculateDlgController.percentage(new BigDecimal("1"), new BigDecimal("3")));
+        assertEquals(new BigDecimal("150.00"), CalculateDlgController.percentage(new BigDecimal("150.00"), new BigDecimal("100.00")));
+    }
+}

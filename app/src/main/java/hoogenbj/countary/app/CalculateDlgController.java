@@ -97,8 +97,7 @@ public class CalculateDlgController extends Dialog<Boolean> {
         addCalculation("Sum / 12", monthlyPayment);
         BigDecimal annualPayment = sum.multiply(new BigDecimal(12));
         addCalculation("Sum x 12", annualPayment);
-        BigDecimal average = sum.divide(BigDecimal.valueOf(transactions.size()), RoundingMode.DOWN);
-        addCalculation("Average", average);
+        addCalculation("Average", average(transactions));
     }
 
     private void addCalculation(String description, BigDecimal result) {
@@ -168,13 +167,21 @@ public class CalculateDlgController extends Dialog<Boolean> {
         BigDecimal difference = plannedSum.subtract(sumActual);
         addCalculation("Difference", difference);
         if (plannedSum.signum() != 0) {
-            BigDecimal percentage = sumActual.divide(plannedSum, RoundingMode.HALF_EVEN).multiply(new BigDecimal("100.0"));
+            BigDecimal percentage = percentage(sumActual, plannedSum);
             addCalculation("Percentage", percentage);
         }
     }
 
     /**
-     * The sum of the given values divided by the number of selected items, rounded down.
+     * Part as a percentage of whole, to two decimals: 37.43, not 37.00.
+     */
+    static BigDecimal percentage(BigDecimal part, BigDecimal whole) {
+        return part.multiply(BigDecimal.valueOf(100)).divide(whole, 2, RoundingMode.HALF_EVEN);
+    }
+
+    /**
+     * The sum of the given values divided by the number of selected items, rounded down. An item without a value
+     * (an actual with nothing allocated yet) counts as zero.
      */
     static BigDecimal average(List<BigDecimal> values) {
         if (values.isEmpty())

@@ -45,7 +45,7 @@ public class BudgetHolder {
         if (onHiddenChanged != null)
             this.hiddenProperty().addListener((observable, oldValue, newValue) -> {
                 if (newValue != null && !newValue.equals(oldValue)) {
-                    this.budget = onHiddenChanged.apply(budget, newValue);
+                    this.budget = onHiddenChanged.apply(this.budget, newValue);
                 }
             });
     }

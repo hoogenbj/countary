@@ -824,7 +824,7 @@ public class DatabaseDataModel implements DataModel {
             statement.setLong(1, id);
             try (ResultSet resultSet = statement.executeQuery()) {
                 if (resultSet.next()) {
-                    return new Budget(resultSet.getLong(1), resultSet.getLong(2), resultSet.getString(3),
+                    return new Budget(resultSet.getLong(1), nullableLong(resultSet, 2), resultSet.getString(3),
                             Kind.valueOf(resultSet.getString(4)), resultSet.getBoolean(5));
                 } else
                     return null;
@@ -866,7 +866,7 @@ public class DatabaseDataModel implements DataModel {
              Statement statement = connection.createStatement()) {
             try (ResultSet resultSet = statement.executeQuery("select id, copyBudgetId, name, kind, hidden from budget")) {
                 while (resultSet.next()) {
-                    Budget budget = new Budget(resultSet.getLong(1), resultSet.getLong(2), resultSet.getString(3),
+                    Budget budget = new Budget(resultSet.getLong(1), nullableLong(resultSet, 2), resultSet.getString(3),
                             Kind.valueOf(resultSet.getString(4)), resultSet.getBoolean(5));
                     list.add(budget);
                 }
@@ -1075,79 +1075,102 @@ public class DatabaseDataModel implements DataModel {
         }
     }
 
+    /**
+     * Balances smaller than this (half a cent) are zero: sums of amounts stored as floating point numbers drift.
+     */
+    private static final BigDecimal ZERO_BALANCE = new BigDecimal("0.005");
+
+    /**
+     * Copies the budget and its items, optionally transferring each account's balance from the budget to an item of
+     * the copy. It is all or nothing: if any step fails, nothing is saved.
+     */
     @Override
     public Budget cloneBudget(Budget budget, String newName, Boolean copyActualToPlanned, Boolean transferBalance,
                               BudgetItem budgetItem) throws SQLException {
-        if (!transferBalance)
-            return cloneBudget(budget, newName, copyActualToPlanned);
-        else {
-            String query = "insert into budget(name, kind, copyBudgetId, hidden) values (?,?,?,?)";
-            try (Connection connection = DriverManager.getConnection(settings.getDatabaseUrl(), connectionProperties)) {
-                connection.setAutoCommit(true);
-                Budget clone;
-                try (PreparedStatement statement = connection.prepareStatement(query, Statement.RETURN_GENERATED_KEYS)) {
-                    statement.setString(1, newName);
-                    statement.setString(2, budget.kind().name());
-                    statement.setLong(3, budget.id());
-                    statement.setBoolean(4, budget.hidden());
-                    statement.executeUpdate();
-                    try (ResultSet generatedKeys = statement.getGeneratedKeys()) {
-                        if (generatedKeys.next()) {
-                            clone = new Budget(generatedKeys.getLong(1), budget.id(), newName, budget.kind(), budget.hidden());
-                        } else {
-                            throw new RuntimeException("Unable to get generated key");
-                        }
-                    }
-                }
-                if (copyActualToPlanned) {
-                    Set<BudgetItem> set = getBudgetItems(budget);
-                    query = "insert into budget_item(budgetId,itemId,planned,note) " +
-                            "values(?,?,?,?)";
-                    try (PreparedStatement statement = connection.prepareStatement(query)) {
-                        set.forEach(bi -> {
-                            try {
-                                statement.clearParameters();
-                                BigDecimal actual = getActualForBudgetItem(bi);
-                                if (actual == null)
-                                    actual = BigDecimal.ZERO;
-                                statement.setLong(1, clone.id());
-                                statement.setLong(2, bi.item().id());
-                                statement.setBigDecimal(3, actual);
-                                statement.setString(4, bi.note());
-                                statement.executeUpdate();
-                            } catch (SQLException e) {
-                                throw new RuntimeException("Unable to insert budget clone's budget items", e);
-                            }
-                        });
-                    }
-                } else {
-                    query = String.format(
-                            "insert into budget_item(budgetId,itemId,planned,note) select %d,itemId,planned,note from budget_item where budgetId=%d",
-                            clone.id(), budget.id());
-                    try (PreparedStatement statement = connection.prepareStatement(query)) {
-                        statement.executeUpdate();
-                    }
-                }
-                BudgetItem targetBudgetItem = getBudgetItem(connection, clone, budgetItem.item());
-                Map<Account, BigDecimal> balances = calculateAccountBalances(connection, budget);
-                Calendar postedOn = Calendar.getInstance();
-                postedOn.setTime(Date.from(Instant.now()));
-                for (Map.Entry<Account, BigDecimal> entry : balances.entrySet()) {
-                    String description = "Closing balance";
-                    long transactionHash = Objects.hash(postedOn, description, entry.getValue().negate(), null,
-                            BigDecimal.ZERO);
-                    Transaction closingBalance = createTransaction(connection, new Transaction(null, entry.getKey(), postedOn.getTime(), null,
-                            entry.getValue().negate(), BigDecimal.ZERO, "Closing balance", transactionHash,
-                            true, true, false));
-                    createAllocation(connection, closingBalance, budgetItem, entry.getValue().negate(), "Transferring to " + newName);
-                    Transaction transferAmount = createTransaction(connection, new Transaction(null, entry.getKey(), postedOn.getTime(), null,
-                            entry.getValue(), BigDecimal.ZERO, "Transfer from " + budget.name(), transactionHash,
-                            true, true, false));
-                    createAllocation(connection, transferAmount, targetBudgetItem, entry.getValue(), "Transferring from " + budget.name());
-                }
-                connection.setAutoCommit(true);
+        try (Connection connection = DriverManager.getConnection(settings.getDatabaseUrl(), connectionProperties)) {
+            connection.setAutoCommit(false);
+            try {
+                Budget clone = insertClone(connection, budget, newName);
+                copyBudgetItems(connection, budget, clone, Boolean.TRUE.equals(copyActualToPlanned));
+                if (Boolean.TRUE.equals(transferBalance))
+                    transferBalances(connection, budget, clone, budgetItem);
+                connection.commit();
                 return clone;
+            } catch (SQLException | RuntimeException e) {
+                connection.rollback();
+                throw e;
+            } finally {
+                connection.setAutoCommit(true);
             }
+        }
+    }
+
+    private Budget insertClone(Connection connection, Budget budget, String newName) throws SQLException {
+        String query = "insert into budget(name, kind, copyBudgetId, hidden) values (?,?,?,?)";
+        try (PreparedStatement statement = connection.prepareStatement(query, Statement.RETURN_GENERATED_KEYS)) {
+            statement.setString(1, newName);
+            statement.setString(2, budget.kind().name());
+            statement.setLong(3, budget.id());
+            statement.setBoolean(4, budget.hidden());
+            statement.executeUpdate();
+            try (ResultSet generatedKeys = statement.getGeneratedKeys()) {
+                if (generatedKeys.next())
+                    return new Budget(generatedKeys.getLong(1), budget.id(), newName, budget.kind(), budget.hidden());
+                throw new SQLException("Unable to get generated key");
+            }
+        }
+    }
+
+    private void copyBudgetItems(Connection connection, Budget budget, Budget clone, boolean copyActualToPlanned)
+            throws SQLException {
+        if (copyActualToPlanned) {
+            String query = "insert into budget_item(budgetId,itemId,planned,note) values(?,?,?,?)";
+            try (PreparedStatement statement = connection.prepareStatement(query)) {
+                for (BudgetItem bi : getBudgetItems(budget)) {
+                    BigDecimal actual = getActualForBudgetItem(bi);
+                    statement.clearParameters();
+                    statement.setLong(1, clone.id());
+                    statement.setLong(2, bi.item().id());
+                    statement.setBigDecimal(3, actual == null ? BigDecimal.ZERO : actual);
+                    statement.setString(4, bi.note());
+                    statement.executeUpdate();
+                }
+            }
+        } else {
+            String query = "insert into budget_item(budgetId,itemId,planned,note) " +
+                    "select ?,itemId,planned,note from budget_item where budgetId=?";
+            try (PreparedStatement statement = connection.prepareStatement(query)) {
+                statement.setLong(1, clone.id());
+                statement.setLong(2, budget.id());
+                statement.executeUpdate();
+            }
+        }
+    }
+
+    /**
+     * For each account with money in the budget: a closing transaction allocated to the budget's item, and a
+     * matching transfer allocated to the clone's copy of that item. Accounts with a zero balance are skipped.
+     */
+    private void transferBalances(Connection connection, Budget budget, Budget clone, BudgetItem budgetItem)
+            throws SQLException {
+        BudgetItem targetBudgetItem = getBudgetItem(connection, clone, budgetItem.item());
+        Map<Account, BigDecimal> balances = calculateAccountBalances(connection, budget);
+        Calendar postedOn = Calendar.getInstance();
+        postedOn.setTime(Date.from(Instant.now()));
+        for (Map.Entry<Account, BigDecimal> entry : balances.entrySet()) {
+            if (entry.getValue().abs().compareTo(ZERO_BALANCE) < 0)
+                continue;
+            BigDecimal balance = entry.getValue().setScale(2, RoundingMode.HALF_EVEN);
+            String description = "Closing balance";
+            long transactionHash = Objects.hash(postedOn, description, balance.negate(), null, BigDecimal.ZERO);
+            Transaction closingBalance = createTransaction(connection, new Transaction(null, entry.getKey(),
+                    postedOn.getTime(), null, balance.negate(), BigDecimal.ZERO, description, transactionHash,
+                    true, true, false));
+            createAllocation(connection, closingBalance, budgetItem, balance.negate(), "Transferring to " + clone.name());
+            Transaction transferAmount = createTransaction(connection, new Transaction(null, entry.getKey(),
+                    postedOn.getTime(), null, balance, BigDecimal.ZERO, "Transfer from " + budget.name(),
+                    transactionHash, true, true, false));
+            createAllocation(connection, transferAmount, targetBudgetItem, balance, "Transferring from " + budget.name());
         }
     }
 
@@ -1233,7 +1256,7 @@ public class DatabaseDataModel implements DataModel {
                     } else
                         balance = sum;
                     if (balance.abs().compareTo(smallValue) > 0) {
-                        Budget budget = new Budget(rs.getLong("id"), rs.getLong("copyBudgetId"),
+                        Budget budget = new Budget(rs.getLong("id"), nullableLong(rs, "copyBudgetId"),
                                 rs.getString("name"), Kind.valueOf(rs.getString("kind")),
                                 rs.getBoolean("hidden"));
                         balances.put(budget, balance);
@@ -1280,57 +1303,14 @@ public class DatabaseDataModel implements DataModel {
         return balances;
     }
 
-    private Budget cloneBudget(Budget budget, String newName, boolean copyActualToPlanned) throws SQLException {
-        String query = "insert into budget(name, kind, copyBudgetId, hidden) values (?,?,?,?)";
-        try (Connection connection = DriverManager.getConnection(settings.getDatabaseUrl(), connectionProperties)) {
-            connection.setAutoCommit(true);
-            Budget clone;
-            try (PreparedStatement statement = connection.prepareStatement(query, Statement.RETURN_GENERATED_KEYS)) {
-                statement.setString(1, newName);
-                statement.setString(2, budget.kind().name());
-                statement.setLong(3, budget.id());
-                statement.setBoolean(4, budget.hidden());
-                statement.executeUpdate();
-                try (ResultSet generatedKeys = statement.getGeneratedKeys()) {
-                    if (generatedKeys.next()) {
-                        clone = new Budget(generatedKeys.getLong(1), budget.id(), newName, budget.kind(), budget.hidden());
-                    } else {
-                        throw new RuntimeException("Unable to get generated key");
-                    }
-                }
-            }
-            if (copyActualToPlanned) {
-                Set<BudgetItem> set = getBudgetItems(budget);
-                query = "insert into budget_item(budgetId,itemId,planned,note) " +
-                        "values(?,?,?,?)";
-                try (PreparedStatement statement = connection.prepareStatement(query)) {
-                    set.forEach(bi -> {
-                        try {
-                            statement.clearParameters();
-                            BigDecimal actual = getActualForBudgetItem(bi);
-                            if (actual == null)
-                                actual = BigDecimal.ZERO;
-                            statement.setLong(1, clone.id());
-                            statement.setLong(2, bi.item().id());
-                            statement.setBigDecimal(3, actual);
-                            statement.setString(4, bi.note());
-                            statement.executeUpdate();
-                        } catch (SQLException e) {
-                            throw new RuntimeException("Unable to insert budget clone's budget items", e);
-                        }
-                    });
-                }
-            } else {
-                query = String.format(
-                        "insert into budget_item(budgetId,itemId,planned,note) select %d,itemId,planned,note from budget_item where budgetId=%d",
-                        clone.id(), budget.id());
-                try (PreparedStatement statement = connection.prepareStatement(query)) {
-                    statement.executeUpdate();
-                }
-            }
-            connection.setAutoCommit(true);
-            return clone;
-        }
+    private static Long nullableLong(ResultSet resultSet, int column) throws SQLException {
+        long value = resultSet.getLong(column);
+        return resultSet.wasNull() ? null : value;
+    }
+
+    private static Long nullableLong(ResultSet resultSet, String column) throws SQLException {
+        long value = resultSet.getLong(column);
+        return resultSet.wasNull() ? null : value;
     }
 
     @Override
@@ -1533,7 +1513,7 @@ public class DatabaseDataModel implements DataModel {
             int updated = statement.executeUpdate();
             if (updated != 1)
                 throw new RuntimeException(String.format("Expected row count of 1 after updating Budget.hidden. Row count was %d instead.", updated));
-            return new Budget(budget.id(), budget.copyBudgetId(), budget.name(), budget.kind(), budget.hidden());
+            return new Budget(budget.id(), budget.copyBudgetId(), budget.name(), budget.kind(), aBoolean);
         }
     }
 

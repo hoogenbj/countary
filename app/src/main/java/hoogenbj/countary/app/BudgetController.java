@@ -203,13 +203,14 @@ public class BudgetController implements ControllerHelpers {
         }
         tableView.setEditable(tableEditable);
         tableView.getSelectionModel().selectedItemProperty().addListener((observable, oldValue, newValue) -> {
+            // Clone and Transfer need a budget, so they are only enabled while one is selected.
+            if (!noButtons) {
+                cloneButton.setDisable(newValue == null);
+                transferButton.setDisable(newValue == null);
+            }
             if (newValue != null && !newValue.equals(oldValue)) {
-                if (!noButtons) {
-                    cloneButton.setDisable(false);
-                    transferButton.setDisable(false);
-                }
                 budgetSelectionNotifier.accept(newValue);
-            } else {
+            } else if (newValue == null) {
                 budgetSelectionNotifier.accept(null);
             }
         });
@@ -280,6 +281,8 @@ public class BudgetController implements ControllerHelpers {
     @FXML
     private void onCloneBudget() {
         BudgetHolder budgetHolder = tableView.getSelectionModel().getSelectedItem();
+        if (budgetHolder == null)
+            return;
         Budget budget = budgetHolder.getBudget();
         try {
             Set<BudgetItemHolder> holders = model.getBudgetItemHolders(budget, (a, b) -> null, (a, b) -> null);
@@ -311,6 +314,8 @@ public class BudgetController implements ControllerHelpers {
     @FXML
     private void onTransferBudget() {
         BudgetHolder budgetHolder = tableView.getSelectionModel().getSelectedItem();
+        if (budgetHolder == null)
+            return;
         Budget budget = budgetHolder.getBudget();
         try {
             Map<Account, BigDecimal> balances = model.calculateAccountBalances(budget);
