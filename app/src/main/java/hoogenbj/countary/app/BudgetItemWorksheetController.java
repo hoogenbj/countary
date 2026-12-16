@@ -256,7 +256,11 @@ public class BudgetItemWorksheetController implements ControllerHelpers {
                     if (model.canDeleteBudgetItem(holder.getBudgetItem())) {
                         model.deleteBudgetItem(holder.getBudgetItem());
                         Platform.runLater(() -> {
-                            listOfBudgetItems.remove(holderLookup.get(holder.getBudgetItem()));
+                            holderLookup.remove(holder.getBudgetItem());
+                            listOfBudgetItems.remove(holder);
+                            holderMap.remove(holder.getId());
+                            // Take it out of the category and budget totals too.
+                            categoryModel.removeBudgetItem(holder);
                             tableView.refresh();
                         });
                     } else {
@@ -381,6 +385,9 @@ public class BudgetItemWorksheetController implements ControllerHelpers {
                 BudgetItemHolder holder = new BudgetItemHolder(budgetItem, this::onPlannedChange, this::onNoteChange);
                 listOfBudgetItems.add(holder);
                 holderLookup.put(budgetItem, holder);
+                // Register it like the items loaded with the budget, so edits update it and the totals include it.
+                holderMap.put(holder.getId(), holder);
+                categoryModel.addBudgetItem(holder);
             });
         });
     }

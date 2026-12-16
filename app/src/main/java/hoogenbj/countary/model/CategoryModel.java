@@ -38,21 +38,62 @@ public class CategoryModel {
         this.categoryItems = categoryItems;
         this.categories = categories;
         this.budgetHolder = budgetHolder;
-        // Walk from every category that holds budget items up to its root, recording parent -> child links.
-        categoryItems.keySet().forEach(category -> {
-            Set<Category> visited = new HashSet<>();
-            Category current = category;
-            while (current != null && visited.add(current)) {
-                categoryLookup.computeIfAbsent(current, CategoryHolder::new);
-                Category parent = current.parent();
-                if (parent == null) {
-                    roots.add(current);
-                } else {
-                    childrenLookup.computeIfAbsent(parent, p -> new HashSet<>()).add(current);
-                }
-                current = parent;
+        categoryItems.keySet().forEach(this::registerCategory);
+        updatePlannedTotals();
+        updateActualTotals();
+    }
+
+    /**
+     * Walks from a category that holds budget items up to its root, recording the categories and the parent -> child
+     * links between them.
+     */
+    private void registerCategory(Category category) {
+        Set<Category> visited = new HashSet<>();
+        Category current = category;
+        while (current != null && visited.add(current)) {
+            categoryLookup.computeIfAbsent(current, CategoryHolder::new);
+            Category parent = current.parent();
+            if (parent == null) {
+                roots.add(current);
+            } else {
+                childrenLookup.computeIfAbsent(parent, p -> new HashSet<>()).add(current);
             }
-        });
+            current = parent;
+        }
+    }
+
+    /**
+     * Adds a budget item that was added to the budget after this model was created, and updates the totals.
+     */
+    public void addBudgetItem(BudgetItemHolder budgetItemHolder) {
+        Category category = budgetItemHolder.getCategory();
+        // Copy rather than add in place: the sets passed to the constructor need not be modifiable.
+        Set<BudgetItemHolder> items = new HashSet<>(categoryItems.getOrDefault(category, Collections.emptySet()));
+        items.add(budgetItemHolder);
+        categoryItems.put(category, items);
+        registerCategory(category);
+        // Also record the category and its ancestors as the budget's categories. Stopping at one already recorded
+        // (its ancestors are recorded too) also guards against a cycle in the parent links.
+        Category current = category;
+        while (current != null && categories.add(current))
+            current = current.parent();
+        updatePlannedTotals();
+        updateActualTotals();
+    }
+
+    /**
+     * Removes a budget item that was deleted from the budget, and updates the totals. Its category stays in the
+     * tree (with lower totals), since the category display is only built when the budget is opened.
+     */
+    public void removeBudgetItem(BudgetItemHolder budgetItemHolder) {
+        Category category = budgetItemHolder.getCategory();
+        Set<BudgetItemHolder> current = categoryItems.get(category);
+        if (current == null || !current.contains(budgetItemHolder))
+            return;
+        // Copy rather than remove in place: the sets passed to the constructor need not be modifiable.
+        Set<BudgetItemHolder> items = new HashSet<>(current);
+        items.remove(budgetItemHolder);
+        categoryItems.put(category, items);
         updatePlannedTotals();
         updateActualTotals();
     }

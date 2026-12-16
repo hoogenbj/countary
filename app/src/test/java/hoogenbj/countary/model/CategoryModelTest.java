@@ -182,6 +182,104 @@ public class CategoryModelTest {
         Assertions.assertEquals(0, new BigDecimal("4000.00").compareTo(budgetHolder.getBalance()));
     }
 
+    @Test
+    public void addedBudgetItemIsIncludedInTotals() {
+        Category food = new Category(id++, "food", "", Kind.Monthly, null);
+        Category groceries = new Category(id++, "groceries", "", Kind.Monthly, food);
+        BudgetItemHolder spar = makeBudgetItemHolder("Spar", "2000.00", groceries);
+        spar.setActual(new BigDecimal("-1000.00"));
+        Map<Category, Set<BudgetItemHolder>> categoryItems = new HashMap<>();
+        categoryItems.put(groceries, Set.of(spar)); // not modifiable, as in the other tests
+        BudgetHolder budgetHolder = new BudgetHolder(budget, null);
+        CategoryModel model = new CategoryModel(budgetHolder, new HashSet<>(Set.of(food, groceries)), categoryItems);
+
+        // Added to a category the budget already has.
+        BudgetItemHolder pnp = makeBudgetItemHolder("Pick n Pay", "500.00", groceries);
+        pnp.setActual(new BigDecimal("-200.00"));
+        model.addBudgetItem(pnp);
+        Assertions.assertEquals("2,500.00", model.getCategoryLookup().get(groceries).getPlanned());
+        Assertions.assertEquals("-1,200.00", model.getCategoryLookup().get(food).getActual());
+        Assertions.assertEquals(0, new BigDecimal("-1200.00").compareTo(budgetHolder.getBalance()));
+
+        // Editing the added item's planned amount updates the totals.
+        pnp.setPlanned(new BigDecimal("800.00"));
+        model.updatePlanned(pnp);
+        Assertions.assertEquals("2,800.00", model.getCategoryLookup().get(food).getPlanned());
+    }
+
+    @Test
+    public void addedBudgetItemInANewCategoryIsIncludedInTotals() {
+        Category food = new Category(id++, "food", "", Kind.Monthly, null);
+        Category groceries = new Category(id++, "groceries", "", Kind.Monthly, food);
+        Category takeaways = new Category(id++, "takeaways", "", Kind.Monthly, food);
+        Category transport = new Category(id++, "transport", "", Kind.Monthly, null);
+        BudgetItemHolder spar = makeBudgetItemHolder("Spar", "2000.00", groceries);
+        Map<Category, Set<BudgetItemHolder>> categoryItems = new HashMap<>();
+        categoryItems.put(groceries, Set.of(spar));
+        Set<Category> categories = new HashSet<>(Set.of(food, groceries));
+        BudgetHolder budgetHolder = new BudgetHolder(budget, null);
+        CategoryModel model = new CategoryModel(budgetHolder, categories, categoryItems);
+
+        // A new child of a category the budget has, and a new root.
+        BudgetItemHolder pizza = makeBudgetItemHolder("Pizza", "300.00", takeaways);
+        pizza.setActual(new BigDecimal("-150.00"));
+        model.addBudgetItem(pizza);
+        BudgetItemHolder fuel = makeBudgetItemHolder("Fuel", "1500.00", transport);
+        fuel.setActual(new BigDecimal("-700.00"));
+        model.addBudgetItem(fuel);
+
+        Assertions.assertEquals("300.00", model.getCategoryLookup().get(takeaways).getPlanned());
+        Assertions.assertEquals("2,300.00", model.getCategoryLookup().get(food).getPlanned());
+        Assertions.assertEquals("1,500.00", model.getCategoryLookup().get(transport).getPlanned());
+        Assertions.assertEquals(0, new BigDecimal("-850.00").compareTo(budgetHolder.getBalance()));
+        Assertions.assertEquals(Set.of(food, groceries, takeaways, transport), categories);
+    }
+
+    @Test
+    public void removedBudgetItemIsTakenOutOfTotals() {
+        Category food = new Category(id++, "food", "", Kind.Monthly, null);
+        Category groceries = new Category(id++, "groceries", "", Kind.Monthly, food);
+        Category takeaways = new Category(id++, "takeaways", "", Kind.Monthly, food);
+        BudgetItemHolder spar = makeBudgetItemHolder("Spar", "2000.00", groceries);
+        spar.setActual(new BigDecimal("-1000.00"));
+        BudgetItemHolder pnp = makeBudgetItemHolder("Pick n Pay", "500.00", groceries);
+        BudgetItemHolder pizza = makeBudgetItemHolder("Pizza", "300.00", takeaways);
+        Map<Category, Set<BudgetItemHolder>> categoryItems = new HashMap<>();
+        categoryItems.put(groceries, Set.of(spar, pnp)); // not modifiable, as in the other tests
+        categoryItems.put(takeaways, Set.of(pizza));
+        BudgetHolder budgetHolder = new BudgetHolder(budget, null);
+        CategoryModel model = new CategoryModel(budgetHolder, new HashSet<>(), categoryItems);
+        Assertions.assertEquals("2,800.00", model.getCategoryLookup().get(food).getPlanned());
+
+        model.removeBudgetItem(pnp);
+        Assertions.assertEquals("2,000.00", model.getCategoryLookup().get(groceries).getPlanned());
+        Assertions.assertEquals("2,300.00", model.getCategoryLookup().get(food).getPlanned());
+
+        // Removing a category's last item leaves the category with zero totals.
+        model.removeBudgetItem(pizza);
+        Assertions.assertEquals("0.00", model.getCategoryLookup().get(takeaways).getPlanned());
+        Assertions.assertEquals("2,000.00", model.getCategoryLookup().get(food).getPlanned());
+        Assertions.assertEquals(0, new BigDecimal("-1000.00").compareTo(budgetHolder.getBalance()));
+
+        // Removing an item that isn't in the model changes nothing.
+        model.removeBudgetItem(makeBudgetItemHolder("Unknown", "999.00", groceries));
+        Assertions.assertEquals("2,000.00", model.getCategoryLookup().get(food).getPlanned());
+    }
+
+    @Test
+    public void addedThenRemovedBudgetItemLeavesTotalsAsBefore() {
+        Category food = new Category(id++, "food", "", Kind.Monthly, null);
+        BudgetItemHolder spar = makeBudgetItemHolder("Spar", "2000.00", food);
+        Map<Category, Set<BudgetItemHolder>> categoryItems = new HashMap<>();
+        categoryItems.put(food, Set.of(spar));
+        CategoryModel model = new CategoryModel(new BudgetHolder(budget, null), new HashSet<>(), categoryItems);
+        BudgetItemHolder pnp = makeBudgetItemHolder("Pick n Pay", "500.00", food);
+        model.addBudgetItem(pnp);
+        Assertions.assertEquals("2,500.00", model.getCategoryLookup().get(food).getPlanned());
+        model.removeBudgetItem(pnp);
+        Assertions.assertEquals("2,000.00", model.getCategoryLookup().get(food).getPlanned());
+    }
+
     private BudgetItemHolder makeBudgetItemHolder(String itemName, String planned, Category category) {
         Item item = new Item(id++, itemName, Kind.Monthly, category);
         BudgetItem budgetItem = new BudgetItem(id++, budget, item, "", planned, Collections.emptySet(), true);
