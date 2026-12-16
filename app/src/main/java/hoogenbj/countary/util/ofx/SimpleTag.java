@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023. Johan Hoogenboezem
+ * Copyright (c) 2026. Johan Hoogenboezem
  *
  *    Licensed under the Apache License, Version 2.0 (the "License");
  *    you may not use this file except in compliance with the License.
@@ -16,22 +16,18 @@
 
 package hoogenbj.countary.util.ofx;
 
+/**
+ * An OFX element: a tag with a value, such as {@code <MEMO>Coffee}.
+ */
 public class SimpleTag extends Tag {
-    private String content;
-    private Tag parent;
+    private final String content;
 
-    public SimpleTag(Tag parent, String name, String content) {
+    public SimpleTag(String name, String content) {
         super(name);
         this.content = content;
-        this.parent = parent;
     }
 
     public String getContent() {
         return content;
-    }
-
-    @Override
-    public Tag processLine(String line) {
-        return parent;
     }
 }

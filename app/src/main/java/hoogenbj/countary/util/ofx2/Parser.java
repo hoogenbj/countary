@@ -17,7 +17,7 @@
 package hoogenbj.countary.util.ofx2;
 
 import hoogenbj.countary.util.OfxDates;
-import hoogenbj.countary.util.ParseUtils;
+import hoogenbj.countary.util.OfxValues;
 import hoogenbj.countary.util.ParsedStatement;
 import hoogenbj.countary.util.StatementParseException;
 import org.apache.commons.text.StringEscapeUtils;
@@ -25,61 +25,55 @@ import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
 import java.math.BigDecimal;
-import java.text.DateFormat;
-import java.text.ParseException;
-import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 public class Parser {
-    private static final boolean ORDERBY_DATE = false;
-
+    /**
+     * The {@code <?OFX OFXHEADER="200" VERSION="220" ...?>} processing instruction. Only OFXHEADER and VERSION are
+     * checked; the other attributes (SECURITY, OLDFILEUID, NEWFILEUID) can have any value or be missing.
+     */
     public static Header parseHeader(Node node, String path) {
-        String trimmed = node.getNodeValue().trim();
-        if (trimmed.isEmpty())
-            throw new StatementParseException("Expected statement to contain a OFX processing instruction, but found nothing", path);
-        String[] keyValues = trimmed.split("\\s+");
-        if (keyValues.length == 0)
-            throw new StatementParseException("Expected statement to contain a OFX processing instruction, but found nothing", path);
-        Map<String, String> map = getPseudoAttributes(trimmed);
-        if (!map.containsKey("OFXHEADER"))
-            throw new StatementParseException("Expected OFX processing instruction to contain OFXHEADER=value, but found nothing", path);
-        if (!map.containsKey("VERSION"))
-            throw new StatementParseException("Expected OFX processing instruction to contain VERSION=value, but found nothing", path);
-        if (!map.containsKey("SECURITY"))
-            throw new StatementParseException("Expected OFX processing instruction to contain SECURITY=value, but found nothing", path);
-        if (!map.containsKey("OLDFILEUID"))
-            throw new StatementParseException("Expected OFX processing instruction to contain OLDFILEUID=value, but found nothing", path);
-        if (!map.containsKey("NEWFILEUID"))
-            throw new StatementParseException("Expected OFX processing instruction to contain NEWFILEUID=value, but found nothing", path);
-        return new Header(Integer.parseInt(map.get("OFXHEADER")),
-                Integer.parseInt(map.get("VERSION")),
-                map.get("SECURITY"),
-                map.get("OLDFILEUID"),
-                map.get("NEWFILEUID"));
+        Map<String, String> map = getPseudoAttributes(node.getNodeValue() == null ? "" : node.getNodeValue());
+        return new Header(number(map, "OFXHEADER", path), number(map, "VERSION", path),
+                map.get("SECURITY"), map.get("OLDFILEUID"), map.get("NEWFILEUID"));
     }
 
-    private static Map<String, String> getPseudoAttributes(String trimmed) {
-        Map<String, String> map = new HashMap<>();
-        Pattern pattern = Pattern.compile("([A-Z]+)=\\\"(\\d+|[A-Z]+)\\\"");
-        Matcher matcher = pattern.matcher(trimmed);
-        while (matcher.find()) {
-            map.put(matcher.group(1), matcher.group(2));
+    private static int number(Map<String, String> map, String name, String path) {
+        String value = map.get(name);
+        if (value == null)
+            throw new StatementParseException(String.format("The OFX processing instruction has no %s", name), path);
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (NumberFormatException e) {
+            throw new StatementParseException(String.format("%s=\"%s\" in the OFX processing instruction is not a " +
+                    "number", name, value), path);
         }
+    }
+
+    private static Map<String, String> getPseudoAttributes(String text) {
+        Map<String, String> map = new HashMap<>();
+        Matcher matcher = Pattern.compile("([A-Za-z]+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')").matcher(text);
+        while (matcher.find())
+            map.put(matcher.group(1).toUpperCase(Locale.ROOT), matcher.group(2) != null ? matcher.group(2) : matcher.group(3));
         return map;
     }
 
-    public static boolean validate(Header header, Node body, String path) {
+    /**
+     * The root must be {@code <OFX>}. The {@code <?OFX ...?>} header is optional, but if present must be for OFX 2.
+     */
+    public static void validate(Header header, Node body, String path) {
+        if (body == null || !body.getNodeName().equals("OFX"))
+            throw new StatementParseException(String.format("Not an OFX 2 statement: the root element is %s, not OFX",
+                    body == null ? "missing" : body.getNodeName()), path);
+        if (header == null)
+            return;
         if (header.ofxHeader() != 200)
             throw new StatementParseException(String.format("Expected OFXHEADER to have value 200 but found %d", header.ofxHeader()), path);
         if (header.version() < 200)
-            throw new StatementParseException(String.format("Expected VERSION to have a value greater or equal to 200 but found %d", header.version()), path);
-        if (!body.getNodeName().equals("OFX"))
-            throw new StatementParseException(String.format("Expected statement to contain an OFX xml element as root but found %s", body.getLocalName()), path);
-        return true;
+            throw new StatementParseException(String.format("Expected VERSION to have a value greater or equal to 200 but found %d (an OFX 1 file?)", header.version()), path);
     }
 
     public static ParsedStatement parseBody(Node body, String path) {
@@ -120,7 +114,8 @@ public class Parser {
         }
         if (transactionList == null || transactionList.isEmpty())
             throw new StatementParseException("No transactions found in statement", path);
-        final BigDecimal[] runningBalance = {balance};
+        if (balance == null)
+            throw new StatementParseException("No balance: the statement has no LEDGERBAL/BALAMT", path);
         List<ParsedStatement.Line> transactions = new ArrayList<>();
         AtomicInteger transactionCount = new AtomicInteger();
         transactionList.forEach(trn -> {
@@ -143,26 +138,20 @@ public class Parser {
                             path), e);
                 }
             }
-            BigDecimal amount = ParseUtils.parseBigDecimal(trn.trnamt());
-            transaction.setAmount(amount);
-            transaction.setDescription(StringEscapeUtils.unescapeXml(trn.memo()));
+            try {
+                transaction.setAmount(OfxValues.amount(trn.trnamt()));
+            } catch (IllegalArgumentException e) {
+                throw new StatementParseException(String.format("Unable to parse amount %s in transaction %d",
+                        trn.trnamt(), transactionCount.get()), path);
+            }
+            // MEMO is optional; NAME (the payee) describes the transaction when there is no MEMO.
+            String memo = trn.memo() == null ? "" : trn.memo();
+            transaction.setDescription(StringEscapeUtils.unescapeXml(
+                    memo.isEmpty() ? (trn.name() == null ? "" : trn.name()) : memo));
             transaction.setFitid(trn.fitid());
             transactions.add(transaction);
         });
-        if (ORDERBY_DATE) {
-            transactions.stream().sorted(Comparator.comparing(ParsedStatement.Line::getTransactionDate).reversed())
-                    .forEach(transaction -> {
-                        transaction.setBalance(runningBalance[0]);
-                        runningBalance[0] = runningBalance[0].subtract(transaction.getAmount());
-                    });
-        } else {
-            List<ParsedStatement.Line> list = new ArrayList<>(transactions.stream().toList());
-            Collections.reverse(list);
-            list.forEach(transaction -> {
-                transaction.setBalance(runningBalance[0]);
-                runningBalance[0] = runningBalance[0].subtract(transaction.getAmount());
-            });
-        }
+        OfxValues.assignBalances(transactions, balance);
         statement.setLines(transactions);
     }
 
@@ -171,7 +160,11 @@ public class Parser {
         for (int i=0; i<item.getChildNodes().getLength(); i++) {
             if (item.getChildNodes().item(i).getNodeName().equals("BALAMT")) {
                 Node balamt = item.getChildNodes().item(i);
-                return ParseUtils.parseBigDecimal(balamt.getTextContent());
+                try {
+                    return OfxValues.amount(balamt.getTextContent());
+                } catch (IllegalArgumentException e) {
+                    return null;
+                }
             }
         }
         return balance;
@@ -186,7 +179,8 @@ public class Parser {
                 Map<String, String> fields = getTransactionFields(item.getChildNodes().item(i));
                 if (validTransaction(fields)) {
                     transactionList.add(new StatementTransaction(fields.get("TRNTYPE"), fields.get("DTPOSTED"),
-                            fields.get("DTUSER"), fields.get("TRNAMT"), fields.get("FITID"), fields.get("MEMO")));
+                            fields.get("DTUSER"), fields.get("TRNAMT"), fields.get("FITID"), fields.get("MEMO"),
+                            fields.get("NAME")));
                 } else
                     throw new StatementParseException(String.format("Transaction number %d is invalid", transactionCount), path);
             }
@@ -199,13 +193,14 @@ public class Parser {
             fields.put(key, node.getTextContent());
     }
 
-    private static final Set<String> fieldNames = Set.of("TRNTYPE", "DTPOSTED", "DTUSER", "TRNAMT", "FITID", "MEMO");
-    private static final Set<String> requiredFieldNames = Set.of("TRNTYPE", "DTPOSTED", "TRNAMT", "FITID", "MEMO");
+    private static final Set<String> fieldNames = Set.of("TRNTYPE", "DTPOSTED", "DTUSER", "TRNAMT", "FITID", "MEMO", "NAME");
+    // DTUSER, MEMO and NAME are optional.
+    private static final Set<String> requiredFieldNames = Set.of("TRNTYPE", "DTPOSTED", "TRNAMT", "FITID");
     private static Map<String, String> getTransactionFields(Node item) {
         Map<String, String> fields = new HashMap<>();
         for (int i=0; i<item.getChildNodes().getLength(); i++) {
             Node node = item.getChildNodes().item(i);
-            fieldNames.forEach(name -> {if (node.getNodeName().equals(name)) fields.put(name, node.getTextContent());});
+            fieldNames.forEach(name -> {if (node.getNodeName().equals(name)) fields.put(name, node.getTextContent().trim());});
         }
         return fields;
     }
@@ -219,7 +214,7 @@ public class Parser {
         for (int i=0; i<item.getChildNodes().getLength(); i++) {
             if (item.getChildNodes().item(i).getNodeName().equals("ACCTID")) {
                 Node acctid = item.getChildNodes().item(i);
-                statement.setAccountNumber(acctid.getTextContent());
+                statement.setAccountNumber(acctid.getTextContent().trim());
                 found = statement.getAccountNumber() != null && statement.getAccountNumber().length() > 0;
             }
         }

@@ -39,21 +39,16 @@ public class OFX2StatementParser implements StatementParser {
             NodeList nodes = document.getChildNodes();
             Header header = null;
             Node body = null;
-            Node unknown = null;
-            for (int i = 0; i< nodes.getLength(); i++) {
-                if (nodes.item(i).getNodeType() == Node.PROCESSING_INSTRUCTION_NODE)
-                    header = Parser.parseHeader(nodes.item(i), uri.toString());
-                else if (nodes.item(i).getNodeType() == Node.ELEMENT_NODE)
-                    body = nodes.item(i);
-                else
-                    unknown = nodes.item(i);
+            for (int i = 0; i < nodes.getLength(); i++) {
+                Node node = nodes.item(i);
+                if (node.getNodeType() == Node.PROCESSING_INSTRUCTION_NODE && node.getNodeName().equals("OFX"))
+                    header = Parser.parseHeader(node, uri.toString());
+                else if (node.getNodeType() == Node.ELEMENT_NODE)
+                    body = node;
+                // Other processing instructions, comments and a DOCTYPE don't matter.
             }
-            if (Parser.validate(header, body, uri.toString()) && unknown == null)
-                return Parser.parseBody(body, uri.toString());
-            else if (unknown != null)
-                throw new StatementParseException("Unexpected content "+unknown, uri.toString());
-            else
-                throw new StatementParseException("Statement does not appear to be valid. Wrong version perhaps", uri.toString());
+            Parser.validate(header, body, uri.toString());
+            return Parser.parseBody(body, uri.toString());
         } catch (ParserConfigurationException | SAXException e) {
             throw new StatementParseException(uri.toString(), e);
         }

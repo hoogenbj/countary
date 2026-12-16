@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023. Johan Hoogenboezem
+ * Copyright (c) 2026. Johan Hoogenboezem
  *
  *    Licensed under the Apache License, Version 2.0 (the "License");
  *    you may not use this file except in compliance with the License.
@@ -17,7 +17,7 @@
 package hoogenbj.countary.util.ofx;
 
 public abstract class Tag {
-    private String name;
+    private final String name;
 
     public Tag(String name) {
         this.name = name;
@@ -26,6 +26,4 @@ public abstract class Tag {
     public String getName() {
         return name;
     }
-
-    public abstract Tag processLine(String line);
 }

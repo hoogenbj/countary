@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023. Johan Hoogenboezem
+ * Copyright (c) 2023-2026. Johan Hoogenboezem
  *
  *    Licensed under the Apache License, Version 2.0 (the "License");
  *    you may not use this file except in compliance with the License.
@@ -16,12 +16,16 @@
 
 package hoogenbj.countary.util;
 
-import hoogenbj.countary.util.ofx.*;
+import hoogenbj.countary.util.ofx.ComplexTag;
+import hoogenbj.countary.util.ofx.Sgml;
+import hoogenbj.countary.util.ofx.Tag;
 import org.apache.commons.text.StringEscapeUtils;
 
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URI;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.DateFormat;
@@ -31,187 +35,129 @@ import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/**
+ * Parses OFX 1 (SGML) statements: a header of {@code KEY:VALUE} lines, then the {@code <OFX>} body.
+ */
 public class OFXStatementParser implements StatementParser {
     // Probably specific to RMBPB
     private static final Pattern txDatePattern = Pattern.compile("(\\d{2} (JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC))$");
     public static final String BANKTRANLIST = "BANKTRANLIST";
     public static final String BANKACCTFROM = "BANKACCTFROM";
     public static final String LEDGERBAL = "LEDGERBAL";
-    private static final Set<String> ofInterest = Set.of(BANKACCTFROM, BANKTRANLIST, LEDGERBAL);
+    public static final String STMTTRN = "STMTTRN";
     public static final String BALAMT = "BALAMT";
     public static final String ACCTID = "ACCTID";
 
-    public static class OFXTransaction {
-        public String description;
-        public Calendar postingDate;
-        public BigDecimal amount;
-        public BigDecimal balance;
-        public String fitid;
-
-        public boolean isValid() {
-            return description != null && postingDate != null && amount != null;
-        }
-
-        @Override
-        public String toString() {
-            return "OFXTransaction{" +
-                    "description='" + description + '\'' +
-                    ", postingDate=" + postingDate +
-                    ", amount=" + amount +
-                    ", balance=" + balance +
-                    ", fitid=" + fitid +
-                    '}';
-        }
-    }
-
     @Override
     public ParsedStatement parse(URI uri) throws IOException, StatementParseException {
-        List<String> lines = Files.readAllLines(Path.of(uri));
-        ListIterator<String> iterator = lines.listIterator();
-        // Maybe we'll need headers in future
-        List<Header> headers = new ArrayList<>();
-        Matcher header;
-        do {
-            String line = iterator.next();
-            header = Tags.HEADER_REGEX.matcher(line);
-            if (header.matches())
-                headers.add(new Header(header.group(1), header.group(2)));
-        } while (header.matches());
-        // There are some complex tags (i.e. tags containing tags) we are interested in
-        Map<String, ComplexTag> tags = new HashMap<>();
-        Tag nextTag = new ComplexTag(null, "ROOT");
-        int count = 0;
-        try {
-            while (iterator.hasNext() && nextTag != null) {
-                String line = iterator.next();
-                if (!line.isBlank()) {
-                    nextTag = nextTag.processLine(line);
-                    if (nextTag != null && ofInterest.contains(nextTag.getName()))
-                        tags.put(nextTag.getName(), (ComplexTag) nextTag);
-                }
-                count++;
-            }
-        } catch (Exception e) {
-            throw new StatementParseException(uri.getPath(), count + 1, e);
-        }
-        if (!tags.containsKey(BANKACCTFROM))
-            throw new RuntimeException(String.format("Statement at %s has no %s tag", uri.getPath(), BANKACCTFROM));
-        if (!tags.containsKey(BANKTRANLIST))
-            throw new RuntimeException(String.format("Statement at %s has no %s tag", uri.getPath(), BANKTRANLIST));
-        if (!tags.containsKey(LEDGERBAL))
-            throw new RuntimeException(String.format("Statement at %s has no %s tag", uri.getPath(), LEDGERBAL));
+        String path = Path.of(uri).toString();
+        byte[] bytes = Files.readAllBytes(Path.of(uri));
+        if (StatementText.startsWithBom(bytes))
+            bytes = Arrays.copyOfRange(bytes, 3, bytes.length);
+        int bodyStart = indexOf(bytes, (byte) '<');
+        if (bodyStart < 0)
+            throw new StatementParseException("No OFX content (is the file empty?)", path);
+        Map<String, String> headers = headers(new String(bytes, 0, bodyStart, StandardCharsets.ISO_8859_1));
+        String body = StatementText.decode(Arrays.copyOfRange(bytes, bodyStart, bytes.length), declaredCharset(headers));
+        ComplexTag root = Sgml.parse(body);
+
+        ComplexTag accountFrom = required(root, BANKACCTFROM, path);
+        ComplexTag transactionList = required(root, BANKTRANLIST, path);
+        ComplexTag ledger = required(root, LEDGERBAL, path);
+
         ParsedStatement parsedStatement = new ParsedStatement();
-        List<ParsedStatement.Line> statementLines = new ArrayList<>();
-        parsedStatement.setLines(statementLines);
+        String accountNumber = Sgml.values(accountFrom).getOrDefault(ACCTID, "").trim();
+        if (accountNumber.isEmpty())
+            throw new StatementParseException(String.format("No account number in %s/%s", BANKACCTFROM, ACCTID), path);
+        parsedStatement.setAccountNumber(accountNumber);
+        BigDecimal ledgerBalance;
+        try {
+            ledgerBalance = OfxValues.amount(Sgml.values(ledger).get(BALAMT));
+        } catch (IllegalArgumentException e) {
+            throw new StatementParseException(String.format("No balance in %s/%s", LEDGERBAL, BALAMT), path);
+        }
+
         // The memo's date has English month names (08 DEC), whatever the computer's language.
         DateFormat txDateFormat = new SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH);
         txDateFormat.setLenient(false);
-        tags.get(BANKACCTFROM).getChildren().forEach(tag -> {
-            if (tag instanceof SimpleTag simpleTag) {
-                if (tag.getName().equals(ACCTID)) {
-                    parsedStatement.setAccountNumber(simpleTag.getContent());
-                }
+        List<ParsedStatement.Line> statementLines = new ArrayList<>();
+        int transactionCount = 0;
+        for (Tag tag : transactionList.getChildren()) {
+            if (!(tag instanceof ComplexTag transaction) || !transaction.getName().equals(STMTTRN))
+                continue;
+            transactionCount++;
+            Map<String, String> values = Sgml.values(transaction);
+            ParsedStatement.Line line = new ParsedStatement.Line();
+            try {
+                line.setPostedOn(OfxDates.parseDay(values.get("DTPOSTED")));
+                line.setAmount(OfxValues.amount(values.get("TRNAMT")));
+            } catch (IllegalArgumentException e) {
+                throw new StatementParseException(String.format("Transaction %d needs DTPOSTED and TRNAMT, but has " +
+                        "%s", transactionCount, values), path);
             }
-        });
-        if (parsedStatement.getAccountNumber() == null || parsedStatement.getAccountNumber().isEmpty())
-            throw new RuntimeException(String.format("Expected to find account number in tag %s of " +
-                    "statement at %s but found nothing", ACCTID, uri.getPath()));
-        final BigDecimal[] ledgerBalance = {null};
-        tags.get(LEDGERBAL).getChildren().forEach(tag -> {
-            if (tag instanceof SimpleTag simpleTag) {
-                if (tag.getName().equals(BALAMT)) {
-                    ledgerBalance[0] = ParseUtils.parseBigDecimal(simpleTag.getContent());
+            // MEMO is optional; NAME (the payee) describes the transaction when there is no MEMO.
+            String memo = values.getOrDefault("MEMO", "");
+            String description = StringEscapeUtils.unescapeXml(memo.isEmpty() ? values.getOrDefault("NAME", "") : memo);
+            line.setDescription(description);
+            String fitid = values.getOrDefault("FITID", "").trim();
+            line.setBankTransactionId(fitid.isEmpty() ? null : fitid);
+            Matcher matcher = txDatePattern.matcher(description);
+            if (matcher.find()) {
+                Calendar postingDate = line.getPostedOn();
+                String completeDate = matcher.group(1) + " " + postingDate.get(Calendar.YEAR);
+                Calendar txDate = Calendar.getInstance();
+                try {
+                    txDate.setTime(txDateFormat.parse(completeDate));
+                } catch (ParseException e) {
+                    throw new StatementParseException(String.format("Unable to parse date from %s in transaction %d",
+                            completeDate, transactionCount), path);
                 }
-            }
-        });
-        if (ledgerBalance[0] == null)
-            throw new RuntimeException(String.format("Unable to get %s from %s tag in statement at %s", BALAMT,
-                    LEDGERBAL, uri.getPath()));
-        List<OFXTransaction> transactions = new ArrayList<>();
-        final int[] transactionCount = {0};
-        tags.get(BANKTRANLIST).getChildren().forEach(t -> {
-            transactionCount[0] = transactionCount[0] + 1;
-            if (t instanceof ComplexTag complexTag) {
-                OFXTransaction transaction = new OFXTransaction();
-                complexTag.getChildren().forEach(c -> {
-                    if (c instanceof SimpleTag simpleTag) {
-                        switch (c.getName()) {
-                            case "DTPOSTED" -> {
-                                try {
-                                    transaction.postingDate = OfxDates.parseDay(simpleTag.getContent());
-                                } catch (IllegalArgumentException e) {
-                                    throw new RuntimeException(String.format("Unable to parse date %s in transaction " +
-                                                    "%d of statement at %s ", simpleTag.getContent(), transactionCount[0],
-                                            uri.getPath()), e);
-                                }
-                            }
-                            case "TRNAMT" -> transaction.amount = ParseUtils.parseBigDecimal(simpleTag.getContent());
-                            case "FITID" -> transaction.fitid = simpleTag.getContent().trim();
-                            case "MEMO" ->
-                                    transaction.description = StringEscapeUtils.unescapeXml(simpleTag.getContent());
-                        }
-                    }
-                });
-                if (!transaction.isValid())
-                    throw new RuntimeException(String.format("Expected to find MEMO, TRNAMT, DTPOSTED in " +
-                                    "transaction number %d of statement at %s, but instead found %s", transactionCount[0],
-                            uri.getPath(), transaction));
-                Matcher matcher = txDatePattern.matcher(transaction.description);
-                Calendar txDate = null;
-                if (matcher.find()) {
-                    String dateField = matcher.group(1);
-                    String yearPortion = String.valueOf(transaction.postingDate.get(Calendar.YEAR));
-                    txDate = Calendar.getInstance();
-                    String completeDate = dateField + " " + yearPortion;
-                    try {
-                        txDate.setTime(txDateFormat.parse(completeDate));
-                    } catch (ParseException e) {
-                        throw new RuntimeException(String.format("Unable to parse date from %s in transaction %d " +
-                                "of statement at %s", completeDate, transactionCount[0], uri.getPath()), e);
-                    }
-                    if (transaction.postingDate.get(Calendar.MONTH) == Calendar.JANUARY &&
-                            txDate.get(Calendar.MONTH) == Calendar.DECEMBER) {
-                        // transaction date is in the previous year
-                        txDate.set(Calendar.YEAR, transaction.postingDate.get(Calendar.YEAR) - 1);
-                    }
+                if (postingDate.get(Calendar.MONTH) == Calendar.JANUARY &&
+                        txDate.get(Calendar.MONTH) == Calendar.DECEMBER) {
+                    // transaction date is in the previous year
+                    txDate.set(Calendar.YEAR, postingDate.get(Calendar.YEAR) - 1);
                 }
-                transactions.add(transaction);
-                ParsedStatement.Line l = new ParsedStatement.Line();
-                l.setDescription(transaction.description);
-                l.setAmount(transaction.amount);
-                l.setPostedOn(transaction.postingDate);
-                l.setBankTransactionId(transaction.fitid);
-                if (txDate != null)
-                    l.setTransactionDate(txDate);
-                statementLines.add(l);
+                line.setTransactionDate(txDate);
             }
-        });
-        assignBalances(transactions, ledgerBalance[0]);
-        for (int i = 0; i < transactions.size(); i++)
-            statementLines.get(i).setBalance(transactions.get(i).balance);
+            statementLines.add(line);
+        }
+        OfxValues.assignBalances(statementLines, ledgerBalance);
+        parsedStatement.setLines(statementLines);
         return parsedStatement;
     }
 
+    private static ComplexTag required(ComplexTag root, String name, String path) {
+        return Sgml.find(root, name).orElseThrow(() ->
+                new StatementParseException(String.format("Not an OFX 1 statement: no %s", name), path));
+    }
+
+    private static int indexOf(byte[] bytes, byte b) {
+        for (int i = 0; i < bytes.length; i++)
+            if (bytes[i] == b)
+                return i;
+        return -1;
+    }
+
     /**
-     * Gives each transaction the account balance after it was applied, working back from the ledger balance,
-     * which is the balance after the most recent transaction.
-     * <p>
-     * Banks list transactions in different orders: RMB Private Bank lists the newest first, Capitec the oldest
-     * first. The order is detected by comparing the posting dates of the first and last transactions. When they
-     * fall on the same day the order can't be told, and newest first is assumed.
+     * The {@code KEY:VALUE} header lines, such as CHARSET:1252.
      */
-    static void assignBalances(List<OFXTransaction> transactions, BigDecimal ledgerBalance) {
-        if (transactions.isEmpty())
-            return;
-        boolean oldestFirst = transactions.get(0).postingDate
-                .before(transactions.get(transactions.size() - 1).postingDate);
-        List<OFXTransaction> newestFirst = new ArrayList<>(transactions);
-        if (oldestFirst)
-            Collections.reverse(newestFirst);
-        BigDecimal balance = ledgerBalance;
-        for (OFXTransaction transaction : newestFirst) {
-            transaction.balance = balance;
-            balance = balance.subtract(transaction.amount);
+    static Map<String, String> headers(String text) {
+        Map<String, String> headers = new HashMap<>();
+        for (String line : text.split("\\R")) {
+            int colon = line.indexOf(':');
+            if (colon > 0)
+                headers.put(line.substring(0, colon).trim().toUpperCase(Locale.ROOT), line.substring(colon + 1).trim());
         }
+        return headers;
+    }
+
+    /**
+     * The character set to use when the body isn't valid UTF-8. OFX 1 files usually declare CHARSET:1252.
+     */
+    static Charset declaredCharset(Map<String, String> headers) {
+        String charset = headers.getOrDefault("CHARSET", "").toUpperCase(Locale.ROOT);
+        if (charset.equals("ISO-8859-1") || charset.equals("8859-1"))
+            return StandardCharsets.ISO_8859_1;
+        return StatementText.WINDOWS_1252;
     }
 }

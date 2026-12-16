@@ -34,8 +34,10 @@ public class RMBPB_CSVStatementParser implements StatementParser {
 
     @Override
     public ParsedStatement parse(URI uri) throws IOException {
-        List<String> lines = Files.readAllLines(Path.of(uri));
-        if (!lines.get(0).equals("ACCOUNT TRANSACTION HISTORY")) {
+        // UTF-8, or Windows-1252 for files with accented characters from older systems.
+        List<String> lines = StatementText.decode(Files.readAllBytes(Path.of(uri)), StatementText.WINDOWS_1252)
+                .lines().toList();
+        if (lines.isEmpty() || !lines.get(0).equals("ACCOUNT TRANSACTION HISTORY")) {
             throw new RuntimeException("First line of file should read: \"ACCOUNT TRANSACTION HISTORY\". Wrong file?");
         }
         ParsedStatement parsedStatement = new ParsedStatement();

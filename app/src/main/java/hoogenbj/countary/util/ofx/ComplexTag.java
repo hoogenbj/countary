@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023. Johan Hoogenboezem
+ * Copyright (c) 2026. Johan Hoogenboezem
  *
  *    Licensed under the Apache License, Version 2.0 (the "License");
  *    you may not use this file except in compliance with the License.
@@ -18,38 +18,18 @@ package hoogenbj.countary.util.ofx;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Matcher;
 
+/**
+ * An OFX aggregate: a tag containing other tags, such as {@code <STMTTRN>}.
+ */
 public class ComplexTag extends Tag {
-    private List<Tag> children = new ArrayList<>();
-    private ComplexTag parent;
+    private final List<Tag> children = new ArrayList<>();
 
-    public ComplexTag(ComplexTag parent, String name) {
+    public ComplexTag(String name) {
         super(name);
-        this.parent = parent;
     }
 
     public List<Tag> getChildren() {
         return children;
-    }
-
-    @Override
-    public Tag processLine(String line) {
-        Matcher simpleTag = Tags.SIMPLE_TAG_REGEX.matcher(line);
-        if (simpleTag.matches()) {
-            children.add(new SimpleTag(this, simpleTag.group(1), simpleTag.group(2)));
-            return this;
-        }
-        Matcher complexTag = Tags.COMPLEX_TAG_REGEX.matcher(line);
-        if (complexTag.matches()) {
-            ComplexTag child = new ComplexTag(this, complexTag.group(1));
-            children.add(child);
-            return child;
-        }
-        Matcher endTag = Tags.END_TAG_REGEX.matcher(line);
-        if (endTag.matches()) {
-            return parent;
-        }
-        throw new RuntimeException(String.format("Unexpected end of OFX processing at line: [%s]", line));
     }
 }

@@ -16,5 +16,6 @@
 
 package hoogenbj.countary.util.ofx2;
 
-public record StatementTransaction(String trntype, String dtposted, String dtuser, String trnamt, String fitid, String memo) {
+public record StatementTransaction(String trntype, String dtposted, String dtuser, String trnamt, String fitid, String memo,
+                                   String name) {
 }

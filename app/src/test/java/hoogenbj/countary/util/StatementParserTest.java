@@ -322,47 +322,46 @@ public class StatementParserTest {
         assertEquals(new BigDecimal("19497.55"), lines.get(lines.size() - 1).getBalance());
     }
 
-    private static OFXStatementParser.OFXTransaction ofxTransaction(String postedOn, String amount) throws Exception {
-        OFXStatementParser.OFXTransaction transaction = new OFXStatementParser.OFXTransaction();
-        transaction.postingDate = Calendar.getInstance();
-        transaction.postingDate.setTime(new SimpleDateFormat("yyyyMMdd").parse(postedOn));
-        transaction.amount = new BigDecimal(amount);
-        transaction.description = "test";
+    private static ParsedStatement.Line ofxTransaction(String postedOn, String amount) {
+        ParsedStatement.Line transaction = new ParsedStatement.Line();
+        transaction.setPostedOn(OfxDates.parseDay(postedOn));
+        transaction.setAmount(new BigDecimal(amount));
+        transaction.setDescription("test");
         return transaction;
     }
 
-    private static List<String> balances(List<OFXStatementParser.OFXTransaction> transactions) {
-        return transactions.stream().map(t -> t.balance.toPlainString()).toList();
+    private static List<String> balances(List<ParsedStatement.Line> transactions) {
+        return transactions.stream().map(t -> t.getBalance().toPlainString()).toList();
     }
 
     @Test
     public void ofxBalancesOldestFirstTest() throws Exception {
-        List<OFXStatementParser.OFXTransaction> transactions = List.of(
+        List<ParsedStatement.Line> transactions = List.of(
                 ofxTransaction("20240101", "-200.00"),
                 ofxTransaction("20240105", "-100.00"),
                 ofxTransaction("20240110", "-300.00"),
                 ofxTransaction("20240110", "50.00"),
                 ofxTransaction("20240115", "-25.50"));
-        OFXStatementParser.assignBalances(transactions, new BigDecimal("1000.00"));
+        OfxValues.assignBalances(transactions, new BigDecimal("1000.00"));
         assertEquals(List.of("1375.50", "1275.50", "975.50", "1025.50", "1000.00"), balances(transactions));
     }
 
     @Test
     public void ofxBalancesNewestFirstTest() throws Exception {
-        List<OFXStatementParser.OFXTransaction> transactions = List.of(
+        List<ParsedStatement.Line> transactions = List.of(
                 ofxTransaction("20240115", "-25.50"),
                 ofxTransaction("20240110", "50.00"),
                 ofxTransaction("20240110", "-300.00"),
                 ofxTransaction("20240105", "-100.00"),
                 ofxTransaction("20240101", "-200.00"));
-        OFXStatementParser.assignBalances(transactions, new BigDecimal("1000.00"));
+        OfxValues.assignBalances(transactions, new BigDecimal("1000.00"));
         assertEquals(List.of("1000.00", "1025.50", "975.50", "1275.50", "1375.50"), balances(transactions));
     }
 
     @Test
     public void ofxBalancesSingleTransactionTest() throws Exception {
-        List<OFXStatementParser.OFXTransaction> transactions = List.of(ofxTransaction("20240115", "-25.50"));
-        OFXStatementParser.assignBalances(transactions, new BigDecimal("1000.00"));
+        List<ParsedStatement.Line> transactions = List.of(ofxTransaction("20240115", "-25.50"));
+        OfxValues.assignBalances(transactions, new BigDecimal("1000.00"));
         assertEquals(List.of("1000.00"), balances(transactions));
     }
 
