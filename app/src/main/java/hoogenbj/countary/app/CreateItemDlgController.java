@@ -71,7 +71,7 @@ public class CreateItemDlgController extends Dialog<Item> implements Initializab
                 return finalController.composeResult();
             });
         } catch (IOException e) {
-            throw new RuntimeException("Unable to launch "+controller.getClass().getSimpleName(), e);
+            throw new RuntimeException("Unable to launch " + CreateItemDlgController.class.getSimpleName(), e);
         }
         return controller;
     }

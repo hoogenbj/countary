@@ -67,8 +67,30 @@ public class TaggingControl extends StackPane {
 
     private Boolean isSearching = false;
 
+    /**
+     * A tag added to or removed from the items, not yet saved.
+     */
+    private record Change(boolean add, Tag tag, Long tagId) {
+    }
+
+    /**
+     * In a dialog, changes wait for OK ({@link #saveChanges()}), so that Cancel leaves the items as they were.
+     * Elsewhere each change is saved at once.
+     */
+    private boolean saveOnRequest;
+    private final List<Change> unsaved = new ArrayList<>();
+
     public static TaggingControl getInstance(UserInterface ui, DataModel dataModel, Set<Item> items) {
         return getInstance(ui, dataModel, items, null);
+    }
+
+    /**
+     * For a dialog: tag changes are only saved when {@link #saveChanges()} is called, when OK is pressed.
+     */
+    public static TaggingControl getInstanceSavedOnRequest(UserInterface ui, DataModel dataModel, Set<Item> items) {
+        TaggingControl control = getInstance(ui, dataModel, items, null);
+        control.saveOnRequest = true;
+        return control;
     }
 
     public static TaggingControl getInstance(UserInterface ui, DataModel dataModel, Set<Item> items, ObservableList<TagHolder> list) {
@@ -128,14 +150,7 @@ public class TaggingControl extends StackPane {
                             return;
                         }
                     }
-                    Tag finalTag = tag;
-                    items.forEach((item -> {
-                        try {
-                            dataModel.createTagForItemIfNotExist(item, finalTag);
-                        } catch (SQLException e) {
-                            throw new RuntimeException("Unable to create item-tag", e);
-                        }
-                    }));
+                    apply(new Change(true, tag, tag.id()));
                     TagHolder tagHolder = TagHolder.of(items, tag);
                     addToTagGroup(tagHolder);
                     // The list holds every tag once, and may be shared with other TaggingControls, so only add a
@@ -163,13 +178,7 @@ public class TaggingControl extends StackPane {
     private void closeTag(TagControl tagControl) {
         TagHolder tagHolder = (TagHolder) tagControl.getUserData();
         // Untag this control's own items. The holder may also be referenced elsewhere, so don't rely on its items.
-        items.forEach((item -> {
-            try {
-                dataModel.deleteTagForItem(item, tagHolder.getId());
-            } catch (SQLException e) {
-                throw new RuntimeException("Unable to remove tag from item", e);
-            }
-        }));
+        apply(new Change(false, null, tagHolder.getId()));
         Coords removed = null;
         // Fill gap left in grid pane when tag is removed
         for (Iterator<TagHolder> it = tags.keySet().iterator(); it.hasNext(); ) {
@@ -266,13 +275,7 @@ public class TaggingControl extends StackPane {
             if (!tags.containsKey(newValue)) {
                 try {
                     Tag tag = dataModel.getTag(newValue.name());
-                    items.forEach((item -> {
-                        try {
-                            dataModel.createTagForItemIfNotExist(item, tag);
-                        } catch (SQLException e) {
-                            throw new RuntimeException("Could not create item-tag", e);
-                        }
-                    }));
+                    apply(new Change(true, tag, tag.id()));
                     // newValue comes from the tag list, which may be shared with other TaggingControls (one per row
                     // on the Items screen), so give this control its own holder instead of changing the shared one.
                     addToTagGroup(TagHolder.of(items, tag));
@@ -283,6 +286,39 @@ public class TaggingControl extends StackPane {
             Platform.runLater(() -> tagText.clear());
             if (popup.isShowing())
                 popup.hide();
+        }
+    }
+
+    /**
+     * Saves the change now, or keeps it for {@link #saveChanges()}.
+     */
+    private void apply(Change change) {
+        if (saveOnRequest)
+            unsaved.add(change);
+        else
+            save(change);
+    }
+
+    /**
+     * Saves the tag changes made since the control was shown, in the order they were made. Only needed for a control
+     * from {@link #getInstanceSavedOnRequest}.
+     */
+    public void saveChanges() {
+        unsaved.forEach(this::save);
+        unsaved.clear();
+    }
+
+    private void save(Change change) {
+        for (Item item : items) {
+            try {
+                if (change.add())
+                    dataModel.createTagForItemIfNotExist(item, change.tag());
+                else
+                    dataModel.deleteTagForItem(item, change.tagId());
+            } catch (SQLException e) {
+                throw new RuntimeException(change.add() ? "Unable to create item-tag" : "Unable to remove tag from item",
+                        e);
+            }
         }
     }
 

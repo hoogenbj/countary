@@ -63,7 +63,7 @@ public class CreateBudgetDlgController extends Dialog<Budget> implements Initial
                 return finalController.composeResult();
             });
         } catch (IOException e) {
-            throw new RuntimeException("Unable to launch "+controller.getClass().getSimpleName(), e);
+            throw new RuntimeException("Unable to launch " + CreateBudgetDlgController.class.getSimpleName(), e);
         }
         return controller;
     }

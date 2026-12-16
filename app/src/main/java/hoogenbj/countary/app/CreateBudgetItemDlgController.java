@@ -54,6 +54,7 @@ public class CreateBudgetItemDlgController extends Dialog<BudgetItem> {
     private Budget budget;
     private Item item;
     private Button okButton;
+    private TaggingControl taggingControl;
 
     public static CreateBudgetItemDlgController getInstance(UserInterface ui, DataModel dataModel, Budget budget, Item item) {
         FXMLLoader loader = CountaryApp.injector.getInstance(FXMLLoader.class);
@@ -87,6 +88,7 @@ public class CreateBudgetItemDlgController extends Dialog<BudgetItem> {
     private BudgetItem composeResult() {
         try {
             BigDecimal planned = planned(plannedField.getText());
+            taggingControl.saveChanges();
             return dataModel.addItemToBudget(budget, item, planned, noteField.getText());
         } catch (SQLException e) {
             throw new RuntimeException("Unable to retrieve tags for item", e);
@@ -98,7 +100,9 @@ public class CreateBudgetItemDlgController extends Dialog<BudgetItem> {
         Platform.runLater(() -> plannedField.requestFocus());
         itemText.setText(String.format(" %s ", item.name()));
         budgetText.setText(String.format(" %s", budget.name()));
-        tagPane.getChildren().add(TaggingControl.getInstance(ui, dataModel, Set.of(item)));
+        // Tag changes are only saved on OK.
+        taggingControl = TaggingControl.getInstanceSavedOnRequest(ui, dataModel, Set.of(item));
+        tagPane.getChildren().add(taggingControl);
     }
 
     private void inputValidation(ActionEvent event) {

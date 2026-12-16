@@ -42,6 +42,7 @@ public class TagMultipleItemsDlgController extends Dialog<Set<ItemHolder>> {
     private Budget budget;
     private Set<ItemHolder> items;
     private Button okButton;
+    private TaggingControl taggingControl;
 
     public static TagMultipleItemsDlgController getInstance(UserInterface ui, DataModel dataModel, Set<ItemHolder> items) {
         FXMLLoader loader = CountaryApp.injector.getInstance(FXMLLoader.class);
@@ -72,13 +73,16 @@ public class TagMultipleItemsDlgController extends Dialog<Set<ItemHolder>> {
     }
 
     private Set<ItemHolder> composeResult() {
+        taggingControl.saveChanges();
         return items;
     }
 
     @FXML
     private void initialize() {
         itemsField.setText(String.join(", ", items.stream().map(ItemHolder::getName).toList()));
-        tagPane.getChildren().add(TaggingControl.getInstance(ui, dataModel, items.stream()
-                .map(ItemHolder::getItem).collect(Collectors.toSet())));
+        // Tag changes are only saved on OK.
+        taggingControl = TaggingControl.getInstanceSavedOnRequest(ui, dataModel, items.stream()
+                .map(ItemHolder::getItem).collect(Collectors.toSet()));
+        tagPane.getChildren().add(taggingControl);
     }
 }

@@ -33,7 +33,8 @@ import javafx.util.StringConverter;
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
-import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BooleanSupplier;
@@ -141,17 +142,30 @@ public interface ControllerHelpers {
     }
 
     default void manageCustomColors(Settings settings, ColorPicker colorPicker) {
-        String customColors = settings.getCustomColors();
-        if (!customColors.isEmpty()) {
-            String[] colors = customColors.split(",");
-            Arrays.stream(colors).toList().forEach(color -> colorPicker.getCustomColors().add(Color.web(color)));
-        }
-        colorPicker.getCustomColors().addListener((ListChangeListener<? super Color>) change -> {
-            if (change.getList().size() > 0) {
-                String colors = String.join(",", change.getList().stream().map(ParseUtils::toRGBCode).toList());
-                settings.setCustomColors(colors);
+        colorPicker.getCustomColors().addAll(customColors(settings.getCustomColors()));
+        // Saved on every change, including removing the last one, which saves an empty list.
+        colorPicker.getCustomColors().addListener((ListChangeListener<? super Color>) change ->
+                settings.setCustomColors(String.join(",",
+                        change.getList().stream().map(ParseUtils::toRGBCode).toList())));
+    }
+
+    /**
+     * The saved custom colours, such as "#98C89C,#FF0000". A blank or unreadable entry is skipped.
+     */
+    static List<Color> customColors(String saved) {
+        List<Color> colors = new ArrayList<>();
+        if (saved == null)
+            return colors;
+        for (String color : saved.split(",")) {
+            if (color.isBlank())
+                continue;
+            try {
+                colors.add(Color.web(color.trim()));
+            } catch (IllegalArgumentException e) {
+                // Not a colour; leave it out.
             }
-        });
+        }
+        return colors;
     }
 
     default <T> StringConverter<BigDecimal> getDecimalStringConverter(TableCell<T, BigDecimal> cell) {
