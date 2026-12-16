@@ -137,7 +137,10 @@ public class TaggingControl extends StackPane {
                     }));
                     TagHolder tagHolder = TagHolder.of(items, tag);
                     addToTagGroup(tagHolder);
-                    list.add(tagHolder);
+                    // The list holds every tag once, and may be shared with other TaggingControls, so only add a
+                    // tag that is new, and as a separate holder that isn't tied to this control's items.
+                    if (!list.contains(tagHolder))
+                        list.add(new TagHolder(tag.name(), tag.id()));
                     tagText.clear();
                 } catch (SQLException e) {
                     userInterface.showError("Error with tag: " + tagText.getText());
@@ -158,7 +161,8 @@ public class TaggingControl extends StackPane {
      */
     private void closeTag(TagControl tagControl) {
         TagHolder tagHolder = (TagHolder) tagControl.getUserData();
-        tagHolder.getItems().forEach((item -> {
+        // Untag this control's own items. The holder may also be referenced elsewhere, so don't rely on its items.
+        items.forEach((item -> {
             try {
                 dataModel.deleteTagForItem(item, tagHolder.getId());
             } catch (SQLException e) {
@@ -268,8 +272,9 @@ public class TaggingControl extends StackPane {
                             throw new RuntimeException("Could not create item-tag", e);
                         }
                     }));
-                    newValue.setItems(items);
-                    addToTagGroup(newValue);
+                    // newValue comes from the tag list, which may be shared with other TaggingControls (one per row
+                    // on the Items screen), so give this control its own holder instead of changing the shared one.
+                    addToTagGroup(TagHolder.of(items, tag));
                 } catch (SQLException e) {
                     throw new RuntimeException("Could not retrieve tag from database", e);
                 }

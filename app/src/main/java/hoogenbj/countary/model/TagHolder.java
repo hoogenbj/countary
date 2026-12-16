@@ -48,10 +48,6 @@ public class TagHolder {
         return items;
     }
 
-    public void setItems(Set<Item> items) {
-        this.items = items;
-    }
-
     public String name() {
         return nameProperty().get();
     }
