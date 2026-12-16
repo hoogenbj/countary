@@ -151,8 +151,7 @@ public class CalculateDlgController extends Dialog<Boolean> {
         addCalculation("Sum / 12", plannedMonthlyPayment);
         BigDecimal plannedAnnualPayment = plannedSum.multiply(new BigDecimal(12));
         addCalculation("Sum x 12", plannedAnnualPayment);
-        BigDecimal plannedAverage = plannedSum.divide(BigDecimal.valueOf(planned.size()), RoundingMode.DOWN);
-        addCalculation("Average", plannedAverage);
+        addCalculation("Average", average(planned));
         heading = new Label("Actual");
         heading.getStyleClass().add("calculate-heading-text");
         calculationsContainer.getChildren().add(heading);
@@ -162,8 +161,7 @@ public class CalculateDlgController extends Dialog<Boolean> {
         addCalculation("Sum / 12", actualMonthlyPayment);
         BigDecimal actualAnnualPayment = sumActual.multiply(new BigDecimal(12));
         addCalculation("Sum x 12", actualAnnualPayment);
-        BigDecimal actualAverage = plannedSum.divide(BigDecimal.valueOf(actual.size()), RoundingMode.DOWN);
-        addCalculation("Average", actualAverage);
+        addCalculation("Average", average(actual));
         heading = new Label("Planned vs. Actual");
         heading.getStyleClass().add("calculate-heading-text");
         calculationsContainer.getChildren().add(heading);
@@ -173,6 +171,16 @@ public class CalculateDlgController extends Dialog<Boolean> {
             BigDecimal percentage = sumActual.divide(plannedSum, RoundingMode.HALF_EVEN).multiply(new BigDecimal("100.0"));
             addCalculation("Percentage", percentage);
         }
+    }
+
+    /**
+     * The sum of the given values divided by the number of selected items, rounded down.
+     */
+    static BigDecimal average(List<BigDecimal> values) {
+        if (values.isEmpty())
+            return BigDecimal.ZERO;
+        BigDecimal sum = values.stream().filter(CalculateDlgController::isValid).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return sum.divide(BigDecimal.valueOf(values.size()), RoundingMode.DOWN);
     }
 
     private static boolean isValid(BigDecimal bigDecimal) {
