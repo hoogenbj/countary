@@ -18,6 +18,7 @@ package hoogenbj.countary.model;
 
 import com.google.inject.Guice;
 import hoogenbj.countary.app.Settings;
+import hoogenbj.countary.util.Capitec_CSVStatementParser;
 import hoogenbj.countary.util.DbUtils;
 import hoogenbj.countary.util.ParsedStatement;
 import org.apache.commons.io.IOUtils;
@@ -30,10 +31,12 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Duplicate detection against a real (temporary) SQLite database.
@@ -89,6 +92,44 @@ public class DuplicateDetectionTest {
         assertEquals(Set.of(legacyHash),
                 model.getMatchingTransactionHashes(first, Set.of(line.duplicateKey(), legacyHash)));
         assertEquals(Set.of(), model.getMatchingTransactionHashes(second, Set.of(line.duplicateKey(), legacyHash)));
+    }
+
+    /**
+     * The lines an import would save: the same filter as TransactionController.onLoadStatement.
+     */
+    private List<ParsedStatement.Line> notYetImported(Account account, ParsedStatement statement) throws Exception {
+        Set<Long> hashes = new HashSet<>();
+        statement.getLines().forEach(line -> {
+            hashes.add(line.duplicateKey());
+            hashes.add((long) line.hashCode());
+        });
+        Set<Long> matching = model.getMatchingTransactionHashes(account, hashes);
+        return statement.getLines().stream()
+                .filter(line -> !matching.contains(line.duplicateKey()) && !matching.contains((long) line.hashCode()))
+                .toList();
+    }
+
+    @Test
+    public void capitecCsvOverlappingDownloadImportsOnlyNewTransactions() throws Exception {
+        Path statement = Path.of(Objects.requireNonNull(
+                Capitec_CSVStatementParser.class.getResource("CapitecBankTransactionHistory_csv.csv")).toURI());
+        Capitec_CSVStatementParser parser = new Capitec_CSVStatementParser();
+        ParsedStatement firstDownload = parser.parse(statement.toUri());
+        assertEquals(6, notYetImported(first, firstDownload).size());
+        model.saveTransactions(first, notYetImported(first, firstDownload));
+
+        // The same file again: nothing to import.
+        assertTrue(notYetImported(first, parser.parse(statement.toUri())).isEmpty());
+
+        // A later download overlapping the first: its last three transactions and one new one.
+        List<String> rows = Files.readAllLines(statement).stream().filter(row -> !row.isBlank()).toList();
+        List<String> later = new ArrayList<>(List.of(rows.get(0)));
+        later.addAll(rows.subList(rows.size() - 3, rows.size()));
+        later.add("7,1234567890,2026-12-05,2026-12-05 12:00,Groceries (Card 1234),SPAR ROODEPOORT,Food,Groceries," +
+                ",-100.00,,14052.59");
+        Path laterFile = Files.write(tempDir.resolve("later.csv"), later, StandardCharsets.UTF_8);
+        List<ParsedStatement.Line> toImport = notYetImported(first, parser.parse(laterFile.toUri()));
+        assertEquals(List.of(new BigDecimal("14052.59")), toImport.stream().map(ParsedStatement.Line::getBalance).toList());
     }
 
     @Test
