@@ -32,7 +32,8 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URL;
 import java.text.SimpleDateFormat;
-import java.time.ZoneOffset;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.*;
 
 public class CreateTransactionDlgController extends Dialog<Transaction> implements Initializable {
@@ -53,7 +54,6 @@ public class CreateTransactionDlgController extends Dialog<Transaction> implemen
     private SVGPath accountTag;
     @FXML
     private ButtonType okButtonType;
-    private boolean transactedHasValue = false;
     private Account account;
 
     private Button okButton;
@@ -85,13 +85,9 @@ public class CreateTransactionDlgController extends Dialog<Transaction> implemen
     }
 
     private Transaction composeResult() {
-        Calendar postedOn = Calendar.getInstance();
-        postedOn.setTime(Date.from(postedField.getValue().atStartOfDay().toInstant(ZoneOffset.MIN)));
-        Calendar transactionDate = null;
-        if (transactedHasValue) {
-            transactionDate = Calendar.getInstance();
-            transactionDate.setTime(Date.from(transactedField.getValue().atStartOfDay().toInstant(ZoneOffset.MIN)));
-        }
+        Calendar postedOn = startOfDay(postedField.getValue());
+        // The transaction date is optional, and may have been cleared after it was picked.
+        Calendar transactionDate = transactedField.getValue() == null ? null : startOfDay(transactedField.getValue());
         String description = descriptionField.getText();
         BigDecimal amount = ParseUtils.parseBigDecimal(amountField.getText());
         BigDecimal balance = ParseUtils.parseBigDecimal(balanceField.getText());
@@ -101,6 +97,13 @@ public class CreateTransactionDlgController extends Dialog<Transaction> implemen
                 balance, description, (long) transactionHash, false, true, true);
     }
 
+    /**
+     * The start of the day in the computer's time zone, the way imported statement dates are stored.
+     */
+    static Calendar startOfDay(LocalDate day) {
+        return GregorianCalendar.from(day.atStartOfDay(ZoneId.systemDefault()));
+    }
+
     private enum Inputs {
         Amount, Balance, Description, PostedOn
     }
@@ -108,11 +111,6 @@ public class CreateTransactionDlgController extends Dialog<Transaction> implemen
 
     @Override
     public void initialize(URL location, ResourceBundle resources) {
-        transactedField.valueProperty().addListener((observable, oldValue, newValue) -> {
-            if (newValue != null && !newValue.equals(oldValue)) {
-                transactedHasValue = true;
-            }
-        });
         accountField.setText(Account.toKeyValue(account).key());
         accountTag.setContent(AccountTag.svgPathContent);
         accountTag.setFill(Color.web(account.tagColor()));

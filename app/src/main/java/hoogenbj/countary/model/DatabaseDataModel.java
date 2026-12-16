@@ -29,6 +29,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.*;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.Date;
 import java.util.function.BiFunction;
@@ -315,6 +317,21 @@ public class DatabaseDataModel implements DataModel {
         long cents = amount.abs().setScale(2, RoundingMode.HALF_EVEN).movePointRight(2).longValueExact();
         return findTransactions(account, showCompleted, "", "cast(round(abs(t.amount) * 100) as integer) = ?",
                 statement -> statement.setLong(2, cents));
+    }
+
+    @Override
+    public List<Transaction> searchTransactionsByDate(Account account, boolean showCompleted, LocalDate day) throws SQLException {
+        // Dates are stored as milliseconds. A day is a range: transaction dates from OFX2 statements include the time.
+        long start = day.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        long end = day.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        return findTransactions(account, showCompleted, "",
+                "((t.posting_date >= ? and t.posting_date < ?) or (t.txdate >= ? and t.txdate < ?))",
+                statement -> {
+                    statement.setLong(2, start);
+                    statement.setLong(3, end);
+                    statement.setLong(4, start);
+                    statement.setLong(5, end);
+                });
     }
 
     private interface ParameterSetter {

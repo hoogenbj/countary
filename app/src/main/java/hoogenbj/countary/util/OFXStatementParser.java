@@ -103,8 +103,9 @@ public class OFXStatementParser implements StatementParser {
         ParsedStatement parsedStatement = new ParsedStatement();
         List<ParsedStatement.Line> statementLines = new ArrayList<>();
         parsedStatement.setLines(statementLines);
-        DateFormat dateFormat = new SimpleDateFormat("yyyyMMdd");
-        DateFormat txDateFormat = new SimpleDateFormat("dd MMM yyyy");
+        // The memo's date has English month names (08 DEC), whatever the computer's language.
+        DateFormat txDateFormat = new SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH);
+        txDateFormat.setLenient(false);
         tags.get(BANKACCTFROM).getChildren().forEach(tag -> {
             if (tag instanceof SimpleTag simpleTag) {
                 if (tag.getName().equals(ACCTID)) {
@@ -136,11 +137,9 @@ public class OFXStatementParser implements StatementParser {
                     if (c instanceof SimpleTag simpleTag) {
                         switch (c.getName()) {
                             case "DTPOSTED" -> {
-                                Calendar postingDate = Calendar.getInstance();
                                 try {
-                                    postingDate.setTime(dateFormat.parse(simpleTag.getContent().substring(0, 8)));
-                                    transaction.postingDate = postingDate;
-                                } catch (ParseException e) {
+                                    transaction.postingDate = OfxDates.parseDay(simpleTag.getContent());
+                                } catch (IllegalArgumentException e) {
                                     throw new RuntimeException(String.format("Unable to parse date %s in transaction " +
                                                     "%d of statement at %s ", simpleTag.getContent(), transactionCount[0],
                                             uri.getPath()), e);

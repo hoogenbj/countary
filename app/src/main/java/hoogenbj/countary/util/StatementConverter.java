@@ -25,6 +25,7 @@ import java.text.SimpleDateFormat;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -97,8 +98,8 @@ public class StatementConverter {
 
     public static void main(String... args) throws IOException {
         ParsedStatement parsedStatement = new RMBPB_CSVStatementParser().parse(new File("/Users/johan/private/bankstate/Sep2022/62073470446.csv").toURI());
-        DateFormat dateFormat = new SimpleDateFormat("yyyy/MM/dd");
-        DateFormat txDateFormat = new SimpleDateFormat("dd MMM");
+        DateFormat dateFormat = new SimpleDateFormat("yyyy/MM/dd", Locale.ENGLISH);
+        DateFormat txDateFormat = new SimpleDateFormat("dd MMM", Locale.ENGLISH);
         List<ParsedStatement.Line> lines = parsedStatement.getLines();
         lines.sort(Comparator.comparing(ParsedStatement.Line::getPostedOn));
         Pattern regex1 = Pattern.compile(".*(\\d{6}\\*\\d{4}\\s{2}\\d{2}\\s[A-Z]{3})$");

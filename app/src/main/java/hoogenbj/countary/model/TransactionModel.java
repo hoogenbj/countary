@@ -27,7 +27,6 @@ import static hoogenbj.countary.util.DbUtils.MAX_TRANSACTION_ROWS;
 import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -64,6 +63,7 @@ public class TransactionModel {
     private SearchChoice currentSearch;
     private String currentCriteria;
     private BigDecimal currentAmount;
+    private LocalDate currentDate;
 
     private Account account;
 
@@ -87,10 +87,13 @@ public class TransactionModel {
         doSearch();
     }
 
-    public void searchByDate(LocalDate postedDate) {
+    /**
+     * Finds transactions posted or made on this day.
+     */
+    public void searchByDate(LocalDate day) {
         currentSearch = SearchChoice.PostedDate;
-        currentCriteria = SearchQuery.phrase(String.valueOf(
-                postedDate.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()));
+        currentCriteria = null;
+        currentDate = day;
         doSearch();
     }
 
@@ -111,10 +114,8 @@ public class TransactionModel {
             }
         } else {
             if (currentSearch.equals(SearchChoice.PostedDate)) {
-                List<Transaction> transactions;
                 try {
-                    transactions = dataModel.searchTransactions(account, showCompleted, SearchChoice.PostedDate.getKeyValue().value(), currentCriteria);
-                    transactions.addAll(dataModel.searchTransactions(account, showCompleted, SearchChoice.TransactionDate.getKeyValue().value(), currentCriteria));
+                    List<Transaction> transactions = dataModel.searchTransactionsByDate(account, showCompleted, currentDate);
                     refreshTransactions.accept(transactions);
                     searchClearable.accept(true);
                 } catch (SQLException e) {

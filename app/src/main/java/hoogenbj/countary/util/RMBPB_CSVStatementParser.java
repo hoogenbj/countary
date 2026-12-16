@@ -25,6 +25,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -40,8 +41,11 @@ public class RMBPB_CSVStatementParser implements StatementParser {
         ParsedStatement parsedStatement = new ParsedStatement();
         List<ParsedStatement.Line> statementLines = new ArrayList<>();
         parsedStatement.setLines(statementLines);
-        DateFormat dateFormat = new SimpleDateFormat("yyyy/MM/dd");
-        DateFormat txDateFormat = new SimpleDateFormat("dd MMM yyyy");
+        DateFormat dateFormat = new SimpleDateFormat("yyyy/MM/dd", Locale.ENGLISH);
+        dateFormat.setLenient(false);
+        // The description's date has English month names (08 DEC), whatever the computer's language.
+        DateFormat txDateFormat = new SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH);
+        txDateFormat.setLenient(false);
         int lineCount = 0;
         try {
             for (String line : lines) {

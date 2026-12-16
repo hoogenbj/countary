@@ -20,6 +20,7 @@ import hoogenbj.countary.app.UserInterface;
 import hoogenbj.countary.util.ParsedStatement;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Collection;
@@ -200,6 +201,12 @@ public interface DataModel {
      * The account's transactions of exactly this amount, with either sign, most recent first.
      */
     List<Transaction> searchTransactionsByAmount(Account account, boolean showCompleted, BigDecimal amount) throws SQLException;
+
+    /**
+     * The account's transactions posted or made on this day (in the computer's time zone), each once, most recent
+     * first.
+     */
+    List<Transaction> searchTransactionsByDate(Account account, boolean showCompleted, LocalDate day) throws SQLException;
 
     void backup(String filePath) throws SQLException;
 

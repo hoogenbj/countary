@@ -32,6 +32,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -144,6 +145,30 @@ public class SearchTest {
         assertEquals(List.of("O'Brien Plumbing"), descriptions());
         transactionModel.setShowCompleted(false);
         assertEquals(List.of(), descriptions());
+    }
+
+    @Test
+    public void dateFindsEachTransactionOnce() throws Exception {
+        model.saveTransactions(account, List.of(new ParsedStatement.Line(
+                new GregorianCalendar(2024, Calendar.JANUARY, 20), new GregorianCalendar(2024, Calendar.JANUARY, 20),
+                new BigDecimal("-30.00"), new BigDecimal("2100.25"), "Same day")));
+        transactionModel.searchByDate(LocalDate.of(2024, 1, 20));
+        assertEquals(List.of("Same day"), descriptions());
+    }
+
+    @Test
+    public void dateFindsTransactionDatesWithATime() throws Exception {
+        // OFX2 transaction dates include the time of day.
+        model.saveTransactions(account, List.of(new ParsedStatement.Line(
+                new GregorianCalendar(2024, Calendar.JANUARY, 22),
+                new GregorianCalendar(2024, Calendar.JANUARY, 21, 13, 45, 10),
+                new BigDecimal("-30.00"), new BigDecimal("2100.25"), "Card purchase")));
+        transactionModel.searchByDate(LocalDate.of(2024, 1, 21));
+        assertEquals(List.of("Card purchase"), descriptions());
+        transactionModel.searchByDate(LocalDate.of(2024, 1, 22));
+        assertEquals(List.of("Card purchase"), descriptions());
+        transactionModel.searchByDate(LocalDate.of(2024, 1, 10));
+        assertEquals(List.of("O'Brien Plumbing"), descriptions());
     }
 
     @Test

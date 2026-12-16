@@ -16,6 +16,7 @@
 
 package hoogenbj.countary.util.ofx2;
 
+import hoogenbj.countary.util.OfxDates;
 import hoogenbj.countary.util.ParseUtils;
 import hoogenbj.countary.util.ParsedStatement;
 import hoogenbj.countary.util.StatementParseException;
@@ -120,30 +121,27 @@ public class Parser {
         if (transactionList == null || transactionList.isEmpty())
             throw new StatementParseException("No transactions found in statement", path);
         final BigDecimal[] runningBalance = {balance};
-        DateFormat dateFormat = new SimpleDateFormat("yyyyMMdd");
-        DateFormat dateTimeFormat = new SimpleDateFormat("yyyyMMddhhmmss");
         List<ParsedStatement.Line> transactions = new ArrayList<>();
         AtomicInteger transactionCount = new AtomicInteger();
         transactionList.forEach(trn -> {
             transactionCount.getAndIncrement();
             TransactionLine transaction = new TransactionLine();
-            Calendar postingDate = Calendar.getInstance();
             try {
-                postingDate.setTime(dateFormat.parse(trn.dtposted().substring(0, 8)));
-                transaction.setPostedOn(postingDate);
-            } catch (ParseException e) {
+                transaction.setPostedOn(OfxDates.parseDay(trn.dtposted()));
+            } catch (IllegalArgumentException e) {
                 throw new RuntimeException(String.format("Unable to parse date %s in transaction " +
                                 "%d of statement at %s ", trn.dtposted(), transactionCount.get(),
                         path), e);
             }
-            Calendar transactionDate = Calendar.getInstance();
-            try {
-                transactionDate.setTime(dateTimeFormat.parse(trn.dtuser().substring(0, 14)));
-                transaction.setTransactionDate(transactionDate);
-            } catch (ParseException e) {
-                throw new RuntimeException(String.format("Unable to parse date-time %s in transaction " +
-                                "%d of statement at %s ", trn.dtposted(), transactionCount.get(),
-                        path), e);
+            // DTUSER, the date the user made the transaction, is optional.
+            if (trn.dtuser() != null && !trn.dtuser().isBlank()) {
+                try {
+                    transaction.setTransactionDate(OfxDates.parseDateTime(trn.dtuser()));
+                } catch (IllegalArgumentException e) {
+                    throw new RuntimeException(String.format("Unable to parse date-time %s in transaction " +
+                                    "%d of statement at %s ", trn.dtuser(), transactionCount.get(),
+                            path), e);
+                }
             }
             BigDecimal amount = ParseUtils.parseBigDecimal(trn.trnamt());
             transaction.setAmount(amount);
@@ -202,6 +200,7 @@ public class Parser {
     }
 
     private static final Set<String> fieldNames = Set.of("TRNTYPE", "DTPOSTED", "DTUSER", "TRNAMT", "FITID", "MEMO");
+    private static final Set<String> requiredFieldNames = Set.of("TRNTYPE", "DTPOSTED", "TRNAMT", "FITID", "MEMO");
     private static Map<String, String> getTransactionFields(Node item) {
         Map<String, String> fields = new HashMap<>();
         for (int i=0; i<item.getChildNodes().getLength(); i++) {
@@ -212,7 +211,7 @@ public class Parser {
     }
 
     private static boolean validTransaction(Map<String, String> fields) {
-        return fields.keySet().containsAll(fieldNames);
+        return fields.keySet().containsAll(requiredFieldNames);
     }
 
     private static boolean parseBankAccount(Node item, ParsedStatement statement) {
