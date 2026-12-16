@@ -11,26 +11,33 @@ repositories {
     mavenCentral()
 }
 
+// JavaFX 25 is compiled for Java 23 or later, so a JDK 21 compiler cannot read its modules.
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
 javafx {
-    version = "23.0.1"
+    version = "25.0.5.1"
     modules = ['javafx.controls', 'javafx.graphics', 'javafx.fxml', 'javafx.swing']
 }
 
 dependencies {
-    implementation(group: 'za.co.clock24', name: 'DsvParser', version: '2.0.1')
-    implementation(group: 'org.xerial', name: 'sqlite-jdbc', version: '3.42.0.0')
+    implementation(group: 'za.co.clock24', name: 'DsvParser', version: '2.0.5')
+    implementation(group: 'org.xerial', name: 'sqlite-jdbc', version: '3.54.1.0')
     implementation(group: 'com.google.inject', name: 'guice', version: '5.1.0')
-    implementation(group: 'org.controlsfx', name: 'controlsfx', version: '11.1.2') { transitive = false }
-    implementation(group: 'org.apache.commons', name: 'commons-text', version: '1.14.0')
-    implementation 'commons-io:commons-io:2.15.1'
-    testImplementation 'org.hamcrest:hamcrest:2.2'
-    testImplementation 'org.hamcrest:hamcrest-library:2.2'
-    testImplementation 'org.hamcrest:hamcrest-core:2.2'
-    testImplementation(group: 'org.jmock', name: 'jmock-junit5', version: '2.12.0') {
+    implementation(group: 'org.controlsfx', name: 'controlsfx', version: '11.2.7') { transitive = false }
+    implementation(group: 'org.apache.commons', name: 'commons-text', version: '1.15.0')
+    implementation 'commons-io:commons-io:2.22.0'
+    testImplementation 'org.hamcrest:hamcrest:3.0'
+    testImplementation 'org.hamcrest:hamcrest-library:3.0'
+    testImplementation 'org.hamcrest:hamcrest-core:3.0'
+    testImplementation(group: 'org.jmock', name: 'jmock-junit5', version: '2.13.1') {
         exclude group: "com.google.code.findbugs", module: "annotations"
         exclude group: "org.hamcrest"
     }
-    testImplementation("org.junit.jupiter:junit-jupiter:5.9.1")
+    testImplementation("org.junit.jupiter:junit-jupiter:5.14.4")
 }
 
 test {

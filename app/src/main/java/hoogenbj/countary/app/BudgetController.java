@@ -16,6 +16,7 @@
 package hoogenbj.countary.app;
 
 import com.google.inject.Inject;
+import hoogenbj.countary.util.SearchQuery;
 import hoogenbj.countary.model.*;
 import hoogenbj.countary.util.DbUtils;
 import javafx.application.Platform;
@@ -357,9 +358,7 @@ public class BudgetController implements ControllerHelpers {
 
     private void doSearch(String criteria) {
         try {
-            if (!criteria.contains("*"))
-                criteria = criteria + "*";
-            Set<Long> budgets = model.searchBudgets("name", criteria);
+            Set<Long> budgets = model.searchBudgets("name", SearchQuery.prefix(criteria));
             filteredList.setPredicate(getPredicate(budgets));
         } catch (SQLException e) {
             throw new RuntimeException("Unable to search budgets", e);

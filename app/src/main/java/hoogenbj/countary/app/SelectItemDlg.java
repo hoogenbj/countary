@@ -16,6 +16,7 @@
 
 package hoogenbj.countary.app;
 
+import hoogenbj.countary.util.SearchQuery;
 import hoogenbj.countary.model.*;
 import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
@@ -95,9 +96,7 @@ public class SelectItemDlg extends Dialog<List<Item>> implements Initializable {
 
     private void doSearch(String criteria) {
         try {
-            if (!criteria.contains("*"))
-                criteria = String.format("%s*", criteria);
-            Set<Long> items = model.searchItems("name", criteria);
+            Set<Long> items = model.searchItems("name", SearchQuery.prefix(criteria));
             filteredList.setPredicate(getPredicate(items));
         } catch (SQLException e) {
             throw new RuntimeException("Unable to search items", e);

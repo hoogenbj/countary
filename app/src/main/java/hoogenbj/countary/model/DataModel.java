@@ -196,6 +196,11 @@ public interface DataModel {
 
     List<Transaction> searchTransactions(Account account, boolean showCompleted, String what, String currentCriteria) throws SQLException;
 
+    /**
+     * The account's transactions of exactly this amount, with either sign, most recent first.
+     */
+    List<Transaction> searchTransactionsByAmount(Account account, boolean showCompleted, BigDecimal amount) throws SQLException;
+
     void backup(String filePath) throws SQLException;
 
     void createDemoDatabase(List<String> meta, List<String> data) throws SQLException;

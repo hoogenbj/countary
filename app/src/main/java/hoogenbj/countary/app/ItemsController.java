@@ -16,6 +16,7 @@
 package hoogenbj.countary.app;
 
 import com.google.inject.Inject;
+import hoogenbj.countary.util.SearchQuery;
 import hoogenbj.countary.model.*;
 import hoogenbj.countary.util.DbUtils;
 import hoogenbj.countary.util.SVGUtils;
@@ -290,9 +291,7 @@ public class ItemsController implements ControllerHelpers {
 
     public void doSearch(String what, String criteria) {
         try {
-            if (!criteria.contains("*"))
-                criteria = criteria + "*";
-            Set<Long> items = model.searchItems(what, criteria);
+            Set<Long> items = model.searchItems(what, SearchQuery.prefix(criteria));
             filteredList.setPredicate(getPredicate(items));
         } catch (SQLException e) {
             throw new RuntimeException("Unable to search items", e);

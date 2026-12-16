@@ -619,17 +619,12 @@ public class TransactionController implements ControllerHelpers {
 
     private void textBasedSearch(ObservableValue<? extends String> observable, String oldValue, String newValue) {
         if (newValue != null && !newValue.equals(oldValue) && newValue.length() > 1) {
-            BigDecimal value = null;
-            try {
-                value = ParseUtils.parseBigDecimal(newValue);
-            } catch (Exception e) {
-                // need to know if it is a valid amount
-            }
+            // Only text that is entirely an amount is searched for as one, so "7-Eleven" is a description.
+            BigDecimal value = TransferAmounts.parseAmount(newValue);
             if (value == null)
                 transactionModel.searchByDescription(newValue);
-            else {
-                transactionModel.searchByAmount(newValue);
-            }
+            else
+                transactionModel.searchByAmount(value);
         } else {
             transactionModel.clearSearch();
         }

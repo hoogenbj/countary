@@ -19,10 +19,12 @@ package hoogenbj.countary.model;
 import hoogenbj.countary.app.KeyValue;
 import hoogenbj.countary.app.Settings;
 import hoogenbj.countary.app.UserInterface;
+import hoogenbj.countary.util.SearchQuery;
 import hoogenbj.countary.util.StatementSorter;
 
 import static hoogenbj.countary.util.DbUtils.MAX_TRANSACTION_ROWS;
 
+import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -61,6 +63,7 @@ public class TransactionModel {
     private DataModel dataModel;
     private SearchChoice currentSearch;
     private String currentCriteria;
+    private BigDecimal currentAmount;
 
     private Account account;
 
@@ -74,25 +77,26 @@ public class TransactionModel {
         this.searchClearable = searchClearable;
     }
 
-    public void searchByAmount(String criteria) {
+    /**
+     * Finds transactions of exactly this amount, with either sign.
+     */
+    public void searchByAmount(BigDecimal amount) {
         currentSearch = SearchChoice.Amount;
-        currentCriteria = String.format("'\"%s\"'", criteria);
+        currentCriteria = null;
+        currentAmount = amount;
         doSearch();
     }
 
     public void searchByDate(LocalDate postedDate) {
         currentSearch = SearchChoice.PostedDate;
-        currentCriteria = String.valueOf(postedDate.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli());
+        currentCriteria = SearchQuery.phrase(String.valueOf(
+                postedDate.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()));
         doSearch();
     }
 
     public void searchByDescription(String criteria) {
         currentSearch = SearchChoice.Description;
-        if (!criteria.contains("*"))
-            // Ensures searching for partial word will also work
-            currentCriteria = String.format("\"%s*\"", criteria);
-        else
-            currentCriteria = String.format("\"%s\"", criteria);
+        currentCriteria = SearchQuery.prefix(criteria);
         doSearch();
     }
 
@@ -119,7 +123,9 @@ public class TransactionModel {
             } else {
                 String what = currentSearch.getKeyValue().value();
                 try {
-                    List<Transaction> transactions = dataModel.searchTransactions(account, showCompleted, what, currentCriteria);
+                    List<Transaction> transactions = currentSearch.equals(SearchChoice.Amount)
+                            ? dataModel.searchTransactionsByAmount(account, showCompleted, currentAmount)
+                            : dataModel.searchTransactions(account, showCompleted, what, currentCriteria);
                     refreshTransactions.accept(transactions);
                     searchClearable.accept(true);
                 } catch (SQLException e) {

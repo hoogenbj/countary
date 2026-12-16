@@ -26,6 +26,7 @@ import static org.sqlite.SQLiteErrorCode.*;
 import org.sqlite.SQLiteConfig;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.*;
 import java.time.Instant;
 import java.util.*;
@@ -303,22 +304,39 @@ public class DatabaseDataModel implements DataModel {
     }
 
     @Override
-    public List<Transaction> searchTransactions(Account account, boolean showCompleted, String what, String currentCriteria) throws SQLException {
+    public List<Transaction> searchTransactions(Account account, boolean showCompleted, String what, String ftsQuery) throws SQLException {
+        return findTransactions(account, showCompleted, "join transactions_idx idx on idx.id = t.id",
+                String.format("idx.%s match ?", what), statement -> statement.setString(2, ftsQuery));
+    }
+
+    @Override
+    public List<Transaction> searchTransactionsByAmount(Account account, boolean showCompleted, BigDecimal amount) throws SQLException {
+        // Amounts are stored as floating point numbers, so compare whole cents.
+        long cents = amount.abs().setScale(2, RoundingMode.HALF_EVEN).movePointRight(2).longValueExact();
+        return findTransactions(account, showCompleted, "", "cast(round(abs(t.amount) * 100) as integer) = ?",
+                statement -> statement.setLong(2, cents));
+    }
+
+    private interface ParameterSetter {
+        void set(PreparedStatement statement) throws SQLException;
+    }
+
+    /**
+     * The account's transactions meeting a condition, most recent first. The condition's parameters start at 2.
+     */
+    private List<Transaction> findTransactions(Account account, boolean showCompleted, String join, String condition,
+                                               ParameterSetter parameters) throws SQLException {
         List<Transaction> transactionList = new ArrayList<>();
         String subQuery = "(select count(*)>0 from allocation a where a.transactionId=t.id)";
-        String where;
-        if (showCompleted) {
-            where = String.format("where t.accountId = ? and idx.%s match %s %s", what, currentCriteria, mostRecentFirst());
-        } else {
-            where = String.format("where t.accountId = ? and t.allocated = false and idx.%s match %s %s",
-                    what, currentCriteria, mostRecentFirst());
-        }
+        String where = String.format("where t.accountId = ? %s and %s %s",
+                showCompleted ? "" : "and t.allocated = false", condition, mostRecentFirst());
         String query = String.format("select t.id, t.posting_date, t.txdate, t.amount, t.balance, t.description, t.hash, " +
                 "t.allocated, t.manual, %s " +
-                "from transactions t join transactions_idx idx on idx.id = t.id %s", subQuery, where);
+                "from transactions t %s %s", subQuery, join, where);
         try (Connection connection = DriverManager.getConnection(settings.getDatabaseUrl(), connectionProperties);
              PreparedStatement statement = connection.prepareStatement(query)) {
             statement.setLong(1, account.id());
+            parameters.set(statement);
             buildTransactionsResult(account, transactionList, statement);
         }
         return transactionList;

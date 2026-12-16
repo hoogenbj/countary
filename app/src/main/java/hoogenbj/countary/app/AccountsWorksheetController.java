@@ -17,6 +17,7 @@
 package hoogenbj.countary.app;
 
 import com.google.inject.Inject;
+import hoogenbj.countary.util.SearchQuery;
 import hoogenbj.countary.model.*;
 import hoogenbj.countary.util.ParseUtils;
 import hoogenbj.countary.util.StatementParsers;
@@ -237,9 +238,7 @@ public class AccountsWorksheetController implements ControllerHelpers {
 
     private void doSearch(String criteria) {
         try {
-            if (!criteria.contains("*"))
-                criteria = criteria + "*";
-            accounts = model.searchAccounts(criteria);
+            accounts = model.searchAccounts(SearchQuery.prefix(criteria));
         } catch (SQLException e) {
             throw new RuntimeException("Unable to search accounts", e);
         }

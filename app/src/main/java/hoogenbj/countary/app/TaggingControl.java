@@ -16,6 +16,7 @@
 
 package hoogenbj.countary.app;
 
+import hoogenbj.countary.util.SearchQuery;
 import hoogenbj.countary.model.*;
 import javafx.application.Platform;
 import javafx.beans.value.ObservableValue;
@@ -193,7 +194,7 @@ public class TaggingControl extends StackPane {
 
     public void doSearch(String what, String criteria) {
         try {
-            Set<Long> tagIds = dataModel.searchTags(what, String.format("%s*", criteria));
+            Set<Long> tagIds = dataModel.searchTags(what, SearchQuery.prefix(criteria));
             filteredList.setPredicate(getPredicate(tagIds));
         } catch (SQLException e) {
             throw new RuntimeException("Unable to search tags", e);
