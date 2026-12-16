@@ -243,7 +243,7 @@ public class ItemsController implements ControllerHelpers {
                 }
             }
         };
-        cell.addEventFilter(MouseEvent.MOUSE_CLICKED, this::categoryCellEvent);
+        cell.addEventFilter(MouseEvent.MOUSE_CLICKED, event -> categoryCellEvent(cell, event));
         return cell;
     }
 
@@ -254,9 +254,10 @@ public class ItemsController implements ControllerHelpers {
         return control;
     }
 
-    private void categoryCellEvent(MouseEvent event) {
-        if (event.getClickCount() > 1) {
-            ItemHolder holder = tableView.getSelectionModel().getSelectedItem();
+    private void categoryCellEvent(TableCell<ItemHolder, Item> cell, MouseEvent event) {
+        // The row that was double-clicked, which need not be the selected one; nothing for an empty row.
+        ItemHolder holder = cell.isEmpty() || cell.getTableRow() == null ? null : cell.getTableRow().getItem();
+        if (event.getClickCount() > 1 && holder != null) {
             Category category = holder.categoryProperty().get();
             Kind kind = holder.getKind();
             ChangeCategoryDlgController controller = ChangeCategoryDlgController
@@ -264,7 +265,8 @@ public class ItemsController implements ControllerHelpers {
             Optional<Category> optional = controller.showAndWait();
             optional.ifPresent(c -> {
                 try {
-                    model.updateItemCategory(holder.getItem(), c);
+                    // The category column shows the holder's item, so replace it with the updated one.
+                    holder.setItem(model.updateItemCategory(holder.getItem(), c));
                     holder.categoryProperty().set(c);
                 } catch (SQLException e) {
                     throw new RuntimeException("Unable to update category for item with name " + holder.getItem().name(), e);

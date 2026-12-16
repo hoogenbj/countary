@@ -100,8 +100,7 @@ public class CategoryLiteController implements ControllerHelpers {
             roots.sort(Comparator.comparing(Category::name));
             root = new TreeItem<>(new CategoryLiteHolder());
             if (roots.isEmpty()) {
-                root.getChildren().add(new TreeItem<>(
-                        new CategoryLiteHolder(new Category(null, "<Empty>", "", null, null))));
+                root.getChildren().add(placeholderItem());
             } else {
                 roots.forEach(item -> root.getChildren().add(makeChild(item)));
             }
@@ -109,6 +108,10 @@ public class CategoryLiteController implements ControllerHelpers {
         } catch (SQLException e) {
             throw new RuntimeException("Unable to retrieve category roots", e);
         }
+    }
+
+    private static TreeItem<CategoryLiteHolder> placeholderItem() {
+        return new TreeItem<>(new CategoryLiteHolder(Category.placeholder()));
     }
 
     private TreeItem<CategoryLiteHolder> makeChild(Category item) {
@@ -134,14 +137,23 @@ public class CategoryLiteController implements ControllerHelpers {
 
     private void enableButtons() {
         rename.setDisable(false);
+        Category category = getCurrentTreeItem().getValue().getCategory();
+        if (category.isPlaceholder()) {
+            // Renaming the <Empty> placeholder creates the first category; nothing else applies to it.
+            delete.setDisable(true);
+            addChild.setDisable(true);
+            addSibling.setDisable(true);
+            bgColorPicker.setDisable(true);
+            return;
+        }
         try {
-            delete.setDisable(!model.canDeleteCategory(getCurrentTreeItem().getValue().getCategory()));
+            delete.setDisable(!model.canDeleteCategory(category));
         } catch (SQLException e) {
             throw new RuntimeException("Cannot check if category can be deleted", e);
         }
         addChild.setDisable(false);
         addSibling.setDisable(false);
-        bgColorPicker.setDisable(getName(treeView).equals("<Empty>"));
+        bgColorPicker.setDisable(false);
     }
 
     private TreeCell<CategoryLiteHolder> makeTreeCell(TreeView<CategoryLiteHolder> categoryHolderTreeView) {
@@ -168,12 +180,13 @@ public class CategoryLiteController implements ControllerHelpers {
         dialog.setContentText("Type a new name for the category:");
         dialog.showAndWait().ifPresent((name) -> {
             TreeItem<CategoryLiteHolder> item = getCurrentTreeItem();
-            if (getName(treeView).equals("<Empty>")) {
+            if (item.getValue().getCategory().isPlaceholder()) {
                 try {
                     Category parent = item.getParent() == null ? null : item.getParent().getValue().getCategory();
                     Category newCategory = model.createCategory(name,
                             (Kind) kindToggleGroup.getSelectedToggle().getUserData(), DEFAULT_BACKGROUND_COLOR, parent);
                     item.getValue().setCategory(newCategory);
+                    enableButtons();
                 } catch (SQLException e) {
                     throw new RuntimeException("Unable to rename category", e);
                 }
@@ -255,7 +268,11 @@ public class CategoryLiteController implements ControllerHelpers {
         try {
             TreeItem<CategoryLiteHolder> item = getCurrentTreeItem();
             model.deleteCategory(item.getValue().getCategory());
-            item.getParent().getChildren().remove(item);
+            TreeItem<CategoryLiteHolder> parent = item.getParent();
+            parent.getChildren().remove(item);
+            // Deleting the last category brings back the placeholder, so a new first category can be created.
+            if (parent == root && root.getChildren().isEmpty())
+                root.getChildren().add(placeholderItem());
         } catch (SQLException e) {
             throw new RuntimeException("Unexpected error when trying to delete category", e);
         }

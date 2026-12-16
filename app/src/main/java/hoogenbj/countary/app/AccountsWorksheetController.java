@@ -215,13 +215,14 @@ public class AccountsWorksheetController implements ControllerHelpers {
                 }
             }
         };
-        cell.addEventFilter(MouseEvent.MOUSE_CLICKED, this::makeTagEventHandler);
+        cell.addEventFilter(MouseEvent.MOUSE_CLICKED, event -> makeTagEventHandler(cell, event));
         return cell;
     }
 
-    private void makeTagEventHandler(MouseEvent event) {
-        if (event.getClickCount() > 1) {
-            AccountHolder accountHolder = tableView.getSelectionModel().getSelectedItem();
+    private void makeTagEventHandler(TableCell<AccountHolder, Account> cell, MouseEvent event) {
+        // The row that was double-clicked, which need not be the selected one; nothing for an empty row.
+        AccountHolder accountHolder = cell.isEmpty() || cell.getTableRow() == null ? null : cell.getTableRow().getItem();
+        if (event.getClickCount() > 1 && accountHolder != null) {
             String tagColor = accountHolder.getAccount().tagColor();
             ChangeColorDlgController dlg = ChangeColorDlgController.getInstance(CountaryApp.OWNER_WINDOW, Color.web(tagColor));
             dlg.showAndWait().ifPresent(color -> {

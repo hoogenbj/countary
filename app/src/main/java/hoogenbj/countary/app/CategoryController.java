@@ -18,6 +18,8 @@ package hoogenbj.countary.app;
 
 import hoogenbj.countary.model.*;
 import hoogenbj.countary.util.ParseUtils;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.WeakChangeListener;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.geometry.Pos;
@@ -54,10 +56,20 @@ public class CategoryController {
 
     private final CategoryModel categoryModel;
 
+    /**
+     * Held here so that it lives exactly as long as this controller; see {@link #initialize()}.
+     */
+    private final ChangeListener<BigDecimal> balanceListener;
+
     public CategoryController(DataModel model, Kind kind, CategoryModel categoryModel) {
         this.model = model;
         this.kind = kind;
         this.categoryModel = categoryModel;
+        this.balanceListener = (observable, oldValue, newValue) -> {
+            if (Objects.nonNull(newValue) && !newValue.equals(oldValue)) {
+                updateBalances(categoryModel.getBudgetHolder().getBudget());
+            }
+        };
     }
 
     public Node createNode() throws IOException {
@@ -73,11 +85,9 @@ public class CategoryController {
         categoryColumn.setCellValueFactory(v -> v.getValue().valueProperty());
         categoryColumn.setCellFactory(this::makeCategoryCell);
         initializeTree();
-        categoryModel.getBudgetHolder().balanceProperty().addListener((observable, oldValue, newValue) -> {
-            if (Objects.nonNull(newValue) && !newValue.equals(oldValue)) {
-                updateBalances(categoryModel.getBudgetHolder().getBudget());
-            }
-        });
+        // The budget holder outlives this controller, which is made anew each time the budget is shown, so listen
+        // weakly: once this screen is gone its listener goes with it, instead of piling up and querying the database.
+        categoryModel.getBudgetHolder().balanceProperty().addListener(new WeakChangeListener<>(balanceListener));
         updateBalances(categoryModel.getBudgetHolder().getBudget());
     }
 
@@ -140,7 +150,7 @@ public class CategoryController {
             root = new TreeItem<>(new CategoryHolder(new Category(-1L, "root", "", kind, null)));
             if (roots.isEmpty()) {
                 root.getChildren().add(new CheckBoxTreeItem<>(
-                        new CategoryHolder(new Category(null, "<Empty>", "", null, null))));
+                        new CategoryHolder(Category.placeholder())));
             } else {
                 roots.forEach(category -> root.getChildren().add(makeChild(category)));
             }

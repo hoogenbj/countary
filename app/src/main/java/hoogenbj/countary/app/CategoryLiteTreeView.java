@@ -67,7 +67,12 @@ public class CategoryLiteTreeView extends StackPane {
         treeView.setCellFactory(this::makeTreeCell);
         treeView.getSelectionModel().selectedItemProperty().addListener((observable, oldValue, newValue) -> {
             if (newValue != null && !newValue.equals(oldValue)) {
-                selectedCategoryCallback.accept(newValue.getValue().getCategory(), newValue.isLeaf());
+                Category category = newValue.getValue().getCategory();
+                // The <Empty> placeholder isn't a category, so it is not a choice.
+                if (category.isPlaceholder())
+                    selectedCategoryCallback.accept(null, false);
+                else
+                    selectedCategoryCallback.accept(category, newValue.isLeaf());
             }
         });
         initializeTree();
@@ -97,7 +102,7 @@ public class CategoryLiteTreeView extends StackPane {
             root = new TreeItem<>(new CategoryLiteHolder());
             if (roots.isEmpty()) {
                 root.getChildren().add(new TreeItem<>(
-                        new CategoryLiteHolder(new Category(null, "<Empty>", "", null, null))));
+                        new CategoryLiteHolder(Category.placeholder())));
             } else {
                 roots.forEach(item -> root.getChildren().add(makeChild(item)));
             }

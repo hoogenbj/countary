@@ -42,7 +42,11 @@ public class DatabaseDataModel implements DataModel {
     @Inject
     private Settings settings;
 
-    private static final Map<Long, Category> categoryCache = new HashMap<>();
+    /**
+     * Categories by id, each with its parent chain. Cleared whenever a category changes, since a cached child holds
+     * its parent.
+     */
+    private static final Map<Long, Category> categoryCache = new java.util.concurrent.ConcurrentHashMap<>();
 
     private final Properties connectionProperties;
 
@@ -126,6 +130,9 @@ public class DatabaseDataModel implements DataModel {
         try (Connection connection = DriverManager.getConnection(settings.getDatabaseUrl(), connectionProperties);
              Statement statement = connection.createStatement()) {
             statement.executeUpdate("restore from " + quoteFilePath(filePath));
+        } finally {
+            // The categories are now those in the backup.
+            categoryCache.clear();
         }
     }
 
@@ -512,6 +519,7 @@ public class DatabaseDataModel implements DataModel {
             int updated = statement.executeUpdate();
             if (updated != 1)
                 throw new RuntimeException(String.format("Expected row count of 1 after updating name. Row count was %d instead.", updated));
+            categoryCache.clear();
             return new Category(category.id(), name, category.bgColor(), category.kind(), category.parent());
         }
     }
@@ -588,6 +596,7 @@ public class DatabaseDataModel implements DataModel {
             int updated = statement.executeUpdate();
             if (updated != 1)
                 throw new RuntimeException(String.format("Expected row count of 1 after updating name. Row count was %d instead.", updated));
+            categoryCache.clear();
             return new Category(category.id(), category.name(), color, category.kind(), category.parent());
         }
     }
@@ -708,6 +717,7 @@ public class DatabaseDataModel implements DataModel {
                     statement.setLong(1, category.id());
                     statement.executeUpdate();
                 }
+                categoryCache.clear();
             }
         } else {
             throw new RuntimeException("Cannot delete category");

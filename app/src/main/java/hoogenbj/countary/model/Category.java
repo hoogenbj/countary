@@ -24,6 +24,17 @@ import java.util.Objects;
 public record Category(Long id, String name, String bgColor, Kind kind, Category parent) {
     public static String DEFAULT_BACKGROUND_COLOR = "grey";
 
+    /**
+     * Shown in a category tree that has no categories yet. It isn't stored, so it has no id or kind.
+     */
+    public static Category placeholder() {
+        return new Category(null, "<Empty>", "", null, null);
+    }
+
+    public boolean isPlaceholder() {
+        return id == null;
+    }
+
     public Color getBgColor() {
         if (bgColor.isBlank())
             return Color.web(DEFAULT_BACKGROUND_COLOR);
