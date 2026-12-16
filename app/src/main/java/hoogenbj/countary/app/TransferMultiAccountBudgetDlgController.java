@@ -19,9 +19,6 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URL;
 import java.sql.SQLException;
-import java.text.DecimalFormat;
-import java.text.DecimalFormatSymbols;
-import java.text.ParsePosition;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -142,48 +139,27 @@ public class TransferMultiAccountBudgetDlgController extends Dialog<Map<String, 
 
     private void updateOkButton() {
         boolean amountsValid = tableView.getItems().stream()
-                .allMatch(holder -> isValidTransferAmount(holder.getAmount(), holder.getOriginalAmount()));
+                .allMatch(holder -> TransferAmounts.isValidTransferAmount(holder.getAmount(), holder.getOriginalAmount()));
         okButton.setDisable(!inputState.containsAll(EnumSet.allOf(Inputs.class)) || !amountsValid);
     }
 
     /**
-     * An amount may be transferred if it is zero (nothing is transferred for that account), or has the same sign as
-     * the account's balance in the budget and is no larger in size.
-     */
-    static boolean isValidTransferAmount(BigDecimal amount, BigDecimal balance) {
-        if (amount == null || balance == null)
-            return false;
-        return amount.signum() == 0 ||
-                (amount.signum() == balance.signum() && amount.abs().compareTo(balance.abs()) <= 0);
-    }
-
-    /**
-     * Stores the new amount in the holder if it is valid for the account's balance.
+     * Stores the new amount in the holder if it is valid for the account's balance. The displayed balance is
+     * stored as the exact balance.
      *
      * @return whether the amount was stored
      */
     static boolean commitAmount(AccountBalanceHolder holder, BigDecimal newAmount) {
-        if (!isValidTransferAmount(newAmount, holder.getOriginalAmount()))
+        BigDecimal balance = holder.getOriginalAmount();
+        if (TransferAmounts.isDisplayedBalance(newAmount, balance)) {
+            // Retyping the displayed balance transfers the exact balance, so nothing is left behind.
+            holder.setAmount(balance);
+            return true;
+        }
+        if (!TransferAmounts.isValidTransferAmount(newAmount, balance))
             return false;
         holder.setAmount(newAmount);
         return true;
-    }
-
-    /**
-     * Parses the whole of the text as an amount, e.g. "1,234.56" or "-50". Returns null instead of throwing when the
-     * text isn't a number, so that a typing mistake is rejected like any other invalid amount.
-     */
-    static BigDecimal parseAmount(String text) {
-        if (text == null || text.isBlank())
-            return null;
-        DecimalFormat format = new DecimalFormat(ParseUtils.DECIMAL_FORMAT_SYMBOLS, DecimalFormatSymbols.getInstance(Locale.ENGLISH));
-        format.setParseBigDecimal(true);
-        String trimmed = text.trim();
-        ParsePosition position = new ParsePosition(0);
-        Number number = format.parse(trimmed, position);
-        if (number == null || position.getIndex() != trimmed.length())
-            return null;
-        return (BigDecimal) number;
     }
 
     private TableCell<AccountBalanceHolder, BigDecimal> makeAmountCell(TableColumn<AccountBalanceHolder, BigDecimal> tableColumn) {
@@ -195,7 +171,7 @@ public class TransferMultiAccountBudgetDlgController extends Dialog<Map<String, 
 
             @Override
             public BigDecimal fromString(String text) {
-                return parseAmount(text);
+                return TransferAmounts.parseAmount(text);
             }
         });
     }

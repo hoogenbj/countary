@@ -24,7 +24,7 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 
-import static hoogenbj.countary.app.TransferMultiAccountBudgetDlgController.*;
+import static hoogenbj.countary.app.TransferMultiAccountBudgetDlgController.commitAmount;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class TransferMultiAccountBudgetDlgControllerTest {
@@ -37,29 +37,6 @@ public class TransferMultiAccountBudgetDlgControllerTest {
 
     private static BigDecimal amount(String value) {
         return new BigDecimal(value);
-    }
-
-    @Test
-    public void positiveBalanceAcceptsUpToTheBalance() {
-        assertTrue(isValidTransferAmount(amount("100.00"), amount("100.00")));
-        assertTrue(isValidTransferAmount(amount("40.00"), amount("100.00")));
-        assertTrue(isValidTransferAmount(amount("0"), amount("100.00")));
-        assertFalse(isValidTransferAmount(amount("100.01"), amount("100.00")));
-        assertFalse(isValidTransferAmount(amount("5000"), amount("100.00")));
-        assertFalse(isValidTransferAmount(amount("-50"), amount("100.00")));
-    }
-
-    @Test
-    public void negativeBalanceAcceptsUpToTheBalance() {
-        assertTrue(isValidTransferAmount(amount("-50.00"), amount("-100.00")));
-        assertTrue(isValidTransferAmount(amount("-100.00"), amount("-100.00")));
-        assertFalse(isValidTransferAmount(amount("-150.00"), amount("-100.00")));
-        assertFalse(isValidTransferAmount(amount("50.00"), amount("-100.00")));
-    }
-
-    @Test
-    public void nullIsNotValid() {
-        assertFalse(isValidTransferAmount(null, amount("100.00")));
     }
 
     @Test
@@ -80,12 +57,12 @@ public class TransferMultiAccountBudgetDlgControllerTest {
     }
 
     @Test
-    public void parsesWholeTextOnly() {
-        assertEquals(0, amount("1234.56").compareTo(parseAmount("1,234.56")));
-        assertEquals(0, amount("-50").compareTo(parseAmount(" -50 ")));
-        assertNull(parseAmount("abc"));
-        assertNull(parseAmount("12abc"));
-        assertNull(parseAmount(""));
-        assertNull(parseAmount(null));
+    public void retypedDisplayedBalanceStoresTheExactBalance() {
+        BigDecimal balance = amount("123.999999999");
+        AccountBalanceHolder holder = new AccountBalanceHolder(account, balance);
+        assertTrue(commitAmount(holder, amount("40.00")));
+        // 124.00 is larger than the balance, but it is the balance as displayed.
+        assertTrue(commitAmount(holder, amount("124.00")));
+        assertSame(balance, holder.getAmount());
     }
 }
