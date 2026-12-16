@@ -492,8 +492,9 @@ public class DatabaseDataModel implements DataModel {
             statement.setLong(1, item.id());
             try (ResultSet resultSet = statement.executeQuery()) {
                 while (resultSet.next()) {
+                    // The parent must be set, otherwise e.g. adding a sibling to this child creates a root category.
                     Category category = new Category(resultSet.getLong(1), resultSet.getString(2),
-                            resultSet.getString(3), item.kind(), null);
+                            resultSet.getString(3), item.kind(), item);
                     list.add(category);
                 }
             }
