@@ -111,6 +111,77 @@ public class CategoryModelTest {
         });
     }
 
+    @Test
+    public void parentCategoryWithOwnItemsIncludesThemInTotals() {
+        Category food = new Category(id++, "food", "", Kind.Monthly, null);
+        Category groceries = new Category(id++, "groceries", "", Kind.Monthly, food);
+        BudgetItemHolder takeaways = makeBudgetItemHolder("Takeaways", "500.00", food);
+        takeaways.setActual(new BigDecimal("-300.00"));
+        BudgetItemHolder spar = makeBudgetItemHolder("Spar", "2000.00", groceries);
+        spar.setActual(new BigDecimal("-1000.00"));
+        Map<Category, Set<BudgetItemHolder>> categoryItems = new HashMap<>();
+        categoryItems.put(food, Set.of(takeaways));
+        categoryItems.put(groceries, Set.of(spar));
+        BudgetHolder budgetHolder = new BudgetHolder(budget, null);
+        CategoryModel model = new CategoryModel(budgetHolder, new HashSet<>(), categoryItems);
+        Assertions.assertEquals("2,500.00", model.getCategoryLookup().get(food).getPlanned());
+        Assertions.assertEquals("-1,300.00", model.getCategoryLookup().get(food).getActual());
+        Assertions.assertEquals("2,000.00", model.getCategoryLookup().get(groceries).getPlanned());
+        Assertions.assertEquals("-1,000.00", model.getCategoryLookup().get(groceries).getActual());
+        Assertions.assertEquals(0, new BigDecimal("-1300.00").compareTo(budgetHolder.getBalance()));
+
+        takeaways.setActual(new BigDecimal("-450.00"));
+        model.updateActual(takeaways);
+        Assertions.assertEquals("-1,450.00", model.getCategoryLookup().get(food).getActual());
+        Assertions.assertEquals(0, new BigDecimal("-1450.00").compareTo(budgetHolder.getBalance()));
+    }
+
+    @Test
+    public void deepTreeAllocationReachesBudgetBalance() {
+        // Repeat with fresh ids, because the old bug depended on HashSet iteration order.
+        for (int run = 0; run < 50; run++) {
+            Category level3 = new Category(id++, "level3", "", Kind.Monthly, null);
+            Category level2 = new Category(id++, "level2", "", Kind.Monthly, level3);
+            Category level1 = new Category(id++, "level1", "", Kind.Monthly, level2);
+            Category level0 = new Category(id++, "level0", "", Kind.Monthly, level1);
+            BudgetItemHolder item = makeBudgetItemHolder("Item", "100.00", level0);
+            item.setActual(BigDecimal.ZERO);
+            Map<Category, Set<BudgetItemHolder>> categoryItems = new HashMap<>();
+            categoryItems.put(level0, Set.of(item));
+            BudgetHolder budgetHolder = new BudgetHolder(budget, null);
+            CategoryModel model = new CategoryModel(budgetHolder, new HashSet<>(), categoryItems);
+            Assertions.assertEquals(4, model.getCategoryLookup().size());
+
+            item.setActual(new BigDecimal("-500.00"));
+            model.updateActual(item);
+            for (Category category : List.of(level0, level1, level2, level3)) {
+                Assertions.assertEquals("-500.00", model.getCategoryLookup().get(category).getActual(),
+                        "actual for " + category.name());
+                Assertions.assertEquals("100.00", model.getCategoryLookup().get(category).getPlanned(),
+                        "planned for " + category.name());
+            }
+            Assertions.assertEquals(0, new BigDecimal("-500.00").compareTo(budgetHolder.getBalance()));
+        }
+    }
+
+    @Test
+    public void budgetBalanceSumsAllRoots() {
+        Category income = new Category(id++, "income", "", Kind.Monthly, null);
+        Category expenses = new Category(id++, "expenses", "", Kind.Monthly, null);
+        Category bills = new Category(id++, "bills", "", Kind.Monthly, expenses);
+        BudgetItemHolder salary = makeBudgetItemHolder("Salary", "10000.00", income);
+        salary.setActual(new BigDecimal("10000.00"));
+        BudgetItemHolder rent = makeBudgetItemHolder("Rent", "-6000.00", bills);
+        rent.setActual(new BigDecimal("-6000.00"));
+        BudgetItemHolder unallocated = makeBudgetItemHolder("Other", "0.00", bills);
+        Map<Category, Set<BudgetItemHolder>> categoryItems = new HashMap<>();
+        categoryItems.put(income, Set.of(salary));
+        categoryItems.put(bills, Set.of(rent, unallocated));
+        BudgetHolder budgetHolder = new BudgetHolder(budget, null);
+        new CategoryModel(budgetHolder, new HashSet<>(), categoryItems);
+        Assertions.assertEquals(0, new BigDecimal("4000.00").compareTo(budgetHolder.getBalance()));
+    }
+
     private BudgetItemHolder makeBudgetItemHolder(String itemName, String planned, Category category) {
         Item item = new Item(id++, itemName, Kind.Monthly, category);
         BudgetItem budgetItem = new BudgetItem(id++, budget, item, "", planned, Collections.emptySet(), true);

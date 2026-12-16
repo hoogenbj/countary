@@ -16,17 +16,20 @@
 
 package hoogenbj.countary.model;
 
-import hoogenbj.countary.app.BigDecimalProperty;
-import hoogenbj.countary.util.ParseUtils;
-
 import java.math.BigDecimal;
 import java.util.*;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 
+/**
+ * Maintains planned and actual totals for every category in a budget's category tree.
+ * <p>
+ * A category's total is the sum of the budget items directly in that category plus the totals of all its
+ * child categories, at any depth. The budget balance is the sum of the actual totals of the root categories.
+ */
 public class CategoryModel {
     private final Map<Category, CategoryHolder> categoryLookup = new HashMap<>();
     private final Map<Category, Set<Category>> childrenLookup = new HashMap<>();
-    private final Map<Integer, Set<Category>> treeLevels = new HashMap<>();
+    private final Set<Category> roots = new HashSet<>();
     private final Map<Category, Set<BudgetItemHolder>> categoryItems;
     private final Set<Category> categories;
     private final BudgetHolder budgetHolder;
@@ -35,43 +38,23 @@ public class CategoryModel {
         this.categoryItems = categoryItems;
         this.categories = categories;
         this.budgetHolder = budgetHolder;
-        // The categories the budget items belong to constitute the 0-level of the tree. If they have parents, then
-        // those constitute level 1 of the tree.
-        categoryItems.keySet()
-                .forEach(category -> {
-                    Set<Category> zero = treeLevels.computeIfAbsent(0, l -> new HashSet<>());
-                    zero.add(category);
-                    if (category.parent() != null) {
-                        Set<Category> children = childrenLookup.computeIfAbsent(category.parent(), parent -> new HashSet<>());
-                        children.add(category);
-                        Set<Category> one = treeLevels.computeIfAbsent(1, l -> new HashSet<>());
-                        one.add(category.parent());
-                    }
-                });
-        // Find all remaining levels of the category tree.
-        Integer level = 2;
-        AtomicInteger count = new AtomicInteger();
-        do {
-            count.set(0);
-            Set<Category> keySet = new HashSet<>(childrenLookup.keySet());
-            keySet.forEach(category -> {
-                if (category.parent() != null) {
-                    Set<Category> children = childrenLookup.computeIfAbsent(category.parent(), parent -> new HashSet<>());
-                    if (!children.contains(category)) {
-                        count.getAndIncrement();
-                        children.add(category);
-                        Set<Category> lvl = treeLevels.computeIfAbsent(level, l -> new HashSet<>());
-                        lvl.add(category.parent());
-                    }
+        // Walk from every category that holds budget items up to its root, recording parent -> child links.
+        categoryItems.keySet().forEach(category -> {
+            Set<Category> visited = new HashSet<>();
+            Category current = category;
+            while (current != null && visited.add(current)) {
+                categoryLookup.computeIfAbsent(current, CategoryHolder::new);
+                Category parent = current.parent();
+                if (parent == null) {
+                    roots.add(current);
+                } else {
+                    childrenLookup.computeIfAbsent(parent, p -> new HashSet<>()).add(current);
                 }
-            });
-        } while (count.get() > 0);
-        treeLevels.getOrDefault(0, new HashSet<>()).forEach(category -> {
-            categoryItems.get(category).forEach((holder) -> {
-                updatePlanned(holder);
-                updateActual(holder);
-            });
+                current = parent;
+            }
         });
+        updatePlannedTotals();
+        updateActualTotals();
     }
 
     public Set<Category> getCategories() {
@@ -79,75 +62,55 @@ public class CategoryModel {
     }
 
     public void updateActual(BudgetItemHolder budgetItemHolder) {
-        Set<BudgetItemHolder> items = categoryItems.get(budgetItemHolder.getCategory());
-        BigDecimal totalActual = items.stream()
-                .map(BudgetItemHolder::getActual)
-                .filter(Objects::nonNull)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        Category category = budgetItemHolder.getBudgetItem().item().category();
-        categoryLookup.computeIfAbsent(category, CategoryHolder::new).setActual(totalActual);
-        updateTreeActual();
-        List<Category> roots = categoryLookup.keySet().stream().filter(c -> c.parent() == null).toList();
-        totalActual = BigDecimal.ZERO;
-        for (Category root : roots) {
-            String actual = categoryLookup.get(root).getActual();
-            totalActual = totalActual.add(ParseUtils.parseBigDecimal(actual));
-        }
-        budgetHolder.balanceProperty().set(totalActual);
+        updateActualTotals();
     }
 
     public void updatePlanned(BudgetItemHolder budgetItemHolder) {
-        Category category = budgetItemHolder.getCategory();
-        Set<BudgetItemHolder> items = categoryItems.get(category);
-        BigDecimal totalPlanned = items.stream()
-                .map(BudgetItemHolder::getPlanned)
+        updatePlannedTotals();
+    }
+
+    private void updateActualTotals() {
+        Map<Category, BigDecimal> totals = calculateTotals(BudgetItemHolder::getActual);
+        totals.forEach((category, total) -> categoryLookup.get(category).setActual(total));
+        BigDecimal balance = roots.stream()
+                .map(totals::get)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        categoryLookup.computeIfAbsent(category, CategoryHolder::new).setPlanned(totalPlanned);
-        updateTreePlanned();
+        budgetHolder.balanceProperty().set(balance);
     }
 
-    private void updateTreePlanned() {
-        Set<Category> set;
-        int treeLevel = 1;
-        do {
-            set = treeLevels.computeIfAbsent(treeLevel++, key -> new HashSet<>());
-            for (Category parent : set) {
-                BigDecimal total = childrenLookup.get(parent).stream()
-                        .map(category -> {
-                            CategoryHolder holder = categoryLookup.computeIfAbsent(category, CategoryHolder::new);
-                            if (holder.getPlanned() != null)
-                                return ParseUtils.parseBigDecimal(holder.getPlanned());
-                            else
-                                return BigDecimal.ZERO;
-                        })
-                        .filter(Objects::nonNull)
-                        .reduce(BigDecimal.ZERO, BigDecimal::add);
-                categoryLookup.computeIfAbsent(parent, CategoryHolder::new).setPlanned(total);
-            }
-
-        } while (!set.isEmpty());
+    private void updatePlannedTotals() {
+        Map<Category, BigDecimal> totals = calculateTotals(BudgetItemHolder::getPlanned);
+        totals.forEach((category, total) -> categoryLookup.get(category).setPlanned(total));
     }
 
-    private void updateTreeActual() {
-        Set<Category> set;
-        int treeLevel = 1;
-        do {
-            set = treeLevels.computeIfAbsent(treeLevel++, key -> new HashSet<>());
-            for (Category parent : set) {
-                BigDecimal total = childrenLookup.get(parent).stream()
-                        .map(category -> {
-                            CategoryHolder holder = categoryLookup.computeIfAbsent(category, CategoryHolder::new);
-                            if (holder.getActual() != null)
-                                return ParseUtils.parseBigDecimal(holder.getActual());
-                            else
-                                return BigDecimal.ZERO;
-                        })
-                        .filter(Objects::nonNull)
-                        .reduce(BigDecimal.ZERO, BigDecimal::add);
-                categoryLookup.computeIfAbsent(parent, CategoryHolder::new).setActual(total);
-            }
+    private Map<Category, BigDecimal> calculateTotals(Function<BudgetItemHolder, BigDecimal> amount) {
+        Map<Category, BigDecimal> totals = new HashMap<>();
+        roots.forEach(root -> calculateTotal(root, amount, totals, new HashSet<>()));
+        // Categories in a parent cycle are not reachable from a root; give them their own item totals.
+        categoryLookup.keySet().forEach(category -> {
+            if (!totals.containsKey(category))
+                calculateTotal(category, amount, totals, new HashSet<>());
+        });
+        return totals;
+    }
 
-        } while (!set.isEmpty());
+    private BigDecimal calculateTotal(Category category, Function<BudgetItemHolder, BigDecimal> amount,
+                                      Map<Category, BigDecimal> totals, Set<Category> path) {
+        BigDecimal known = totals.get(category);
+        if (known != null)
+            return known;
+        if (!path.add(category))
+            return BigDecimal.ZERO; // guards against a cycle in the parent links
+        BigDecimal total = categoryItems.getOrDefault(category, Collections.emptySet()).stream()
+                .map(amount)
+                .filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        for (Category child : childrenLookup.getOrDefault(category, Collections.emptySet())) {
+            total = total.add(calculateTotal(child, amount, totals, path));
+        }
+        path.remove(category);
+        totals.put(category, total);
+        return total;
     }
 
     public Map<Category, CategoryHolder> getCategoryLookup() {

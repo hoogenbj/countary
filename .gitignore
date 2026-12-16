@@ -138,3 +138,4 @@ gradle-app.setting
 
 # End of https://www.toptal.com/developers/gitignore/api/intellij,gradle
 /app/product/
+/BUG_REVIEW.md
