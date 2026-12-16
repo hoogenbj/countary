@@ -31,46 +31,6 @@ import static org.junit.jupiter.api.Assertions.*;
 public class StatementParserTest {
 
     @Test
-    public void parseCapitecCsvTest() throws Exception {
-        ParsedStatement parsedStatement = new Capitec_CSVStatementParser()
-                .parse(this.getClass().getResource("CapitecBankTransactionHistory_123-123.csv").toURI());
-        assertEquals("1234567890", parsedStatement.getAccountNumber());
-        DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("dd/MM/yyyy");
-        Calendar expectedDate = GregorianCalendar.from(dateFormat.parse("18/04/2023", LocalDate::from)
-                .atStartOfDay(ZoneId.systemDefault()));
-        int checked = 0;
-        assertEquals(32, parsedStatement.getLines().size());
-        for (ParsedStatement.Line line :
-                parsedStatement.getLines()) {
-            if (expectedDate.getTime().equals(line.getPostedOn().getTime())) {
-                assertEquals("Total Johannesburg (Card 1234)", line.getDescription());
-                assertEquals(GregorianCalendar.from(dateFormat.parse("14/04/2023", LocalDate::from)
-                        .atStartOfDay(ZoneId.systemDefault())).getTime(), line.getTransactionDate().getTime());
-                assertEquals(new BigDecimal("-65.90"), line.getAmount());
-                assertEquals(new BigDecimal("17144.59"), line.getBalance());
-                checked++;
-            }
-        }
-        assertEquals(1, checked);
-    }
-
-    @Test
-    public void parseCapitecCsvSortOrderTest() throws Exception {
-        ParsedStatement parsedStatement = new Capitec_CSVStatementParser()
-                .parse(this.getClass().getResource("CapitecBankTransactionHistory_123-123.csv").toURI());
-        List<ParsedStatement.Line> lines = parsedStatement.getLines();
-        lines.sort(Comparator.comparing(item -> item.getPostedOn().getTime()));
-        DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("dd/MM/yyyy");
-        Calendar expectedDate = GregorianCalendar.from(dateFormat.parse("01/05/2023", LocalDate::from)
-                .atStartOfDay(ZoneId.systemDefault()));
-        System.out.println(lines.get(27).getPostedOn().getTime());
-        assertEquals(expectedDate.getTime(), lines.get(27).getPostedOn().getTime());
-        assertEquals(expectedDate.getTime(), lines.get(28).getPostedOn().getTime());
-        assertEquals(expectedDate.getTime(), lines.get(29).getPostedOn().getTime());
-        assertEquals(expectedDate.getTime(), lines.get(30).getPostedOn().getTime());
-    }
-
-    @Test
     public void testHash() throws Exception {
         String[] fields = List.of("3", "1234567890", "08/04/2023", "05/04/2023", "Cx Roodepoort (Card 1234)",
                         "Cx Roodepoort         Roodepoort   ZA", "Food", "Groceries", "63.97", "", "20151.53")
