@@ -18,6 +18,7 @@ package hoogenbj.countary.app;
 
 import hoogenbj.countary.model.*;
 import hoogenbj.countary.util.SVGUtils;
+import hoogenbj.countary.util.SearchQuery;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ListChangeListener;
@@ -105,6 +106,11 @@ public class BudgetItemWorksheetController implements ControllerHelpers {
     private Map<String, BudgetTagProfile> profileMap;
     private CategoryModel categoryModel;
     private Set<Long> budgetItems = Collections.emptySet();
+
+    /**
+     * The tag filter from the budget summary's tag toggles, applied together with the search text.
+     */
+    private Predicate<BudgetItemHolder> tagFilter = holder -> true;
 
     public void setProfileMap(Map<String, BudgetTagProfile> profileMap) {
         this.profileMap = profileMap;
@@ -276,16 +282,22 @@ public class BudgetItemWorksheetController implements ControllerHelpers {
 
     private void doSearch(String criteria) {
         try {
-            if (!criteria.contains("*"))
-                criteria = criteria + "*";
-            budgetItems = model.searchBudgetItems(budgetHolder.getBudget(), criteria);
+            budgetItems = model.searchBudgetItems(budgetHolder.getBudget(), SearchQuery.prefix(criteria));
         } catch (SQLException e) {
             throw new RuntimeException("Unable to search budgetItems", e);
         }
     }
 
     private Predicate<? super BudgetItemHolder> getPredicate() {
-        return this::filterText;
+        return holder -> filterText(holder) && tagFilter.test(holder);
+    }
+
+    /**
+     * Shows only the budget items the tag filter accepts, and that match the search text if there is one.
+     */
+    public void setTagFilter(Predicate<BudgetItemHolder> tagFilter) {
+        this.tagFilter = tagFilter;
+        updatePredicate();
     }
 
     private boolean filterText(BudgetItemHolder holder) {

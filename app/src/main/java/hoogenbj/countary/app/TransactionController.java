@@ -279,16 +279,15 @@ public class TransactionController implements ControllerHelpers {
             @Override
             protected void updateItem(TransactionHolder item, boolean empty) {
                 super.updateItem(item, empty);
-                if (item != null) {
-                    Set<String> saved = new HashSet<>(getStyleClass());
-                    if (item.isAllocated()) {
-                        saved.add("table-row-allocated-transaction");
-                    } else {
-                        saved.remove("table-row-allocated-transaction");
-                    }
-                    getStyleClass().clear();
-                    getStyleClass().addAll(saved);
+                // Rows are reused, so an empty row or an unallocated transaction must lose the allocated look.
+                Set<String> saved = new HashSet<>(getStyleClass());
+                if (!empty && item != null && item.isAllocated()) {
+                    saved.add("table-row-allocated-transaction");
+                } else {
+                    saved.remove("table-row-allocated-transaction");
                 }
+                getStyleClass().clear();
+                getStyleClass().addAll(saved);
             }
         };
     }
@@ -500,11 +499,16 @@ public class TransactionController implements ControllerHelpers {
     public void onTransactionChanged(Transaction transaction) {
         Account currentAccount = accounts.getValue();
         if (currentAccount != null && transaction.account().id().equals(currentAccount.id())) {
-            holderLookup.computeIfAbsent(transaction, key -> {
-                TransactionHolder holder = new TransactionHolder(transaction);
+            // Transactions are equal by id, so a row already shown keeps its holder, which gets the updated
+            // transaction: e.g. no longer allocated after an allocation was deleted.
+            TransactionHolder holder = holderLookup.remove(transaction);
+            if (holder == null) {
+                holder = new TransactionHolder(transaction);
                 listOfTransactions.add(holder);
-                return holder;
-            });
+            } else {
+                holder.setTransaction(transaction);
+            }
+            holderLookup.put(transaction, holder);
             tableView.refresh();
         }
     }

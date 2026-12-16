@@ -155,6 +155,7 @@ public class TransactionWorkSheetController implements ControllerHelpers {
 
     private void budgetSelectionListener(BudgetHolder budgetHolder) {
         allocations.getChildren().clear();
+        allocationWorksheet = null;
         budgetItemPane.getStyleClass().clear();
         budgetItemPane.getChildren().clear();
         rightReportPane.getChildren().clear();
@@ -171,7 +172,7 @@ public class TransactionWorkSheetController implements ControllerHelpers {
         Node busySummary = makeBusyIndicator();
         rightReportPane.getChildren().add(busySummary);
         budgetSummaryController = new BudgetSummaryController(userInterface, model,
-                budgetHolder.getBudget(), budgetItemWorksheetController.getFilteredBudgetItemList(),
+                budgetHolder.getBudget(), budgetItemWorksheetController::setTagFilter,
                 budgetItemWorksheetController.getCategoryModel());
         budgetItemWorksheetController.setProfileMap(budgetSummaryController.getProfileMap());
         try {
@@ -220,7 +221,12 @@ public class TransactionWorkSheetController implements ControllerHelpers {
         }
     }
 
+    /**
+     * Shows the "Select a transaction..." hint. The allocations worksheet is no longer shown, so it is forgotten:
+     * otherwise the next allocation would update it instead of showing a new one.
+     */
     private void resetAllocationsPane() {
+        allocationWorksheet = null;
         allocations.getChildren().clear();
         allocations.getChildren().add(getLabeledNode("Select a transaction or a budget item..."));
     }
@@ -238,15 +244,13 @@ public class TransactionWorkSheetController implements ControllerHelpers {
     private void monitorBudgetItemSelection(BudgetItemHolder budgetItemHolder) {
         transactionController.setBudgetItemSelected(budgetItemHolder);
         if (budgetItemHolder == null) {
-            allocations.getChildren().clear();
-            allocations.getChildren().add(getLabeledNode("Select a transaction or a budget item..."));
+            resetAllocationsPane();
             return;
         }
         try {
             List<Allocation> allocationList = model.getAllocationsByBudgetItem(budgetItemHolder.getBudgetItem());
             if (allocationList.isEmpty()) {
-                allocations.getChildren().clear();
-                allocations.getChildren().add(getLabeledNode("Select a transaction or a budget item..."));
+                resetAllocationsPane();
                 return;
             }
             displayAllocationWorksheet(allocationList);

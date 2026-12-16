@@ -111,7 +111,7 @@ public class BudgetWorksheetController implements ControllerHelpers {
             Node busySummary = makeBusyIndicator();
             reportPane.getChildren().add(busySummary);
             BudgetSummaryController budgetSummaryController = new BudgetSummaryController(userInterface, model,
-                    budgetHolder.getBudget(), budgetItemWorksheetController.getFilteredBudgetItemList(),
+                    budgetHolder.getBudget(), budgetItemWorksheetController::setTagFilter,
                     budgetItemWorksheetController.getCategoryModel());
             try {
                 Node node = budgetSummaryController.createNode();

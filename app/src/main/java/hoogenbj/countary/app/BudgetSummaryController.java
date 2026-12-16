@@ -18,7 +18,8 @@ package hoogenbj.countary.app;
 
 import hoogenbj.countary.model.*;
 import javafx.application.Platform;
-import javafx.collections.transformation.FilteredList;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Node;
@@ -40,17 +41,17 @@ public class BudgetSummaryController {
     private final Budget budget;
     private final Map<String, Boolean> tagLookup = new HashMap<>();
     private final Map<String, BudgetTagProfile> profileMap = new HashMap<>();
-    private final FilteredList<BudgetItemHolder> filteredBudgetItemList;
+    private final Consumer<Predicate<BudgetItemHolder>> tagFilter;
     private final CategoryModel categoryModel;
 
     public BudgetSummaryController(UserInterface userInterface, DataModel model, Budget budget,
-                                   FilteredList<BudgetItemHolder> filteredBudgetItemList,
+                                   Consumer<Predicate<BudgetItemHolder>> tagFilter,
                                    CategoryModel categoryModel) {
         this.userInterface = userInterface;
         this.categoryModel = categoryModel;
         this.model = model;
         this.budget = budget;
-        this.filteredBudgetItemList = filteredBudgetItemList;
+        this.tagFilter = tagFilter;
     }
 
     public Map<String, BudgetTagProfile> getProfileMap() {
@@ -81,17 +82,10 @@ public class BudgetSummaryController {
             profilesControl.setProfiles(profile, (tagToggle, shiftIsDown) -> {
                 // TODO: do something else when shiftIsDown
                 tagLookup.put(tagToggle.getTagName(), tagToggle.getToggleButton().isSelected());
-                filteredBudgetItemList.setPredicate(p -> {
-                    Set<Tag> tags = p.getBudgetItem().tags();
-                    boolean on = true;
-                    for (Tag tag : tags) {
-                        if (!tagLookup.get(tag.name())) {
-                            on = false;
-                            break;
-                        }
-                    }
-                    return on;
-                });
+                // Applied by the budget item worksheet together with its search text, so neither undoes the other.
+                tagFilter.accept(p -> p.getBudgetItem().tags().stream()
+                        // A tag added since the profile was made has no toggle, so it hides nothing.
+                        .allMatch(tag -> tagLookup.getOrDefault(tag.name(), true)));
             });
             CategoryController categoryController = new CategoryController(model, budget.kind(),
                     categoryModel);
