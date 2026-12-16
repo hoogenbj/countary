@@ -58,8 +58,20 @@ public class DatabaseDataModel implements DataModel {
     public void backup(String filePath) throws SQLException {
         try (Connection connection = DriverManager.getConnection(settings.getDatabaseUrl(), connectionProperties);
              Statement statement = connection.createStatement()) {
-            statement.executeUpdate(String.format("backup to %s", filePath));
+            statement.executeUpdate("backup to " + quoteFilePath(filePath));
         }
+    }
+
+    /**
+     * Quotes a file path for sqlite-jdbc's {@code backup to} and {@code restore from} commands. Unquoted, the path
+     * may not contain spaces. The quotes can't be escaped, so use whichever kind the path doesn't contain.
+     */
+    static String quoteFilePath(String filePath) throws SQLException {
+        if (!filePath.contains("\""))
+            return "\"" + filePath + "\"";
+        if (!filePath.contains("'"))
+            return "'" + filePath + "'";
+        throw new SQLException("Unable to use a file path that contains both ' and \": " + filePath);
     }
 
     @Override
@@ -110,7 +122,7 @@ public class DatabaseDataModel implements DataModel {
     public void restore(String filePath) throws SQLException {
         try (Connection connection = DriverManager.getConnection(settings.getDatabaseUrl(), connectionProperties);
              Statement statement = connection.createStatement()) {
-            statement.executeUpdate(String.format("restore from %s", filePath));
+            statement.executeUpdate("restore from " + quoteFilePath(filePath));
         }
     }
 

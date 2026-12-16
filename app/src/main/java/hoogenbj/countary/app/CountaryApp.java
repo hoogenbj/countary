@@ -103,7 +103,7 @@ public class CountaryApp extends Application implements Thread.UncaughtException
             }
             return settings.getDatabaseUrl();
         } else {
-            settings.setDatabasePath(dbUrl.substring(dbUrl.lastIndexOf(":") + 1));
+            settings.setDatabasePath(DbUtils.databasePath(dbUrl));
         }
         return dbUrl;
     }

@@ -35,9 +35,25 @@ public class DbUtils {
 
     public static Integer MAX_TRANSACTION_ROWS = 4000;
 
+    private static final String URL_PREFIX = "jdbc:sqlite:";
+
+    /**
+     * The JDBC URL for a SQLite database file.
+     */
+    public static String databaseUrl(String filePath) {
+        return URL_PREFIX + filePath;
+    }
+
+    /**
+     * The database file path in a JDBC URL made by {@link #databaseUrl(String)}. Only the prefix is removed: the path
+     * itself can contain ':', e.g. a Windows drive letter (D:\\...) or a macOS file name.
+     */
+    public static String databasePath(String dbUrl) {
+        return dbUrl.startsWith(URL_PREFIX) ? dbUrl.substring(URL_PREFIX.length()) : dbUrl;
+    }
+
     public static boolean dbFileNotFound(String dbUrl) {
-        String[] parts = dbUrl.split(":");
-        return !new File(parts[parts.length - 1]).exists();
+        return !new File(databasePath(dbUrl)).exists();
     }
 
     public static boolean validUrl(String dbUrl) {
@@ -50,7 +66,7 @@ public class DbUtils {
     public static boolean openDatabase(Settings settings, UserInterface userInterface) {
         String filePath = userInterface.openDatabaseFile();
         if (filePath != null) {
-            String dbUrl = String.format("jdbc:sqlite:%s", filePath);
+            String dbUrl = databaseUrl(filePath);
             settings.setDatabaseUrl(dbUrl);
             settings.setDatabasePath(filePath);
             userInterface.showNotification(String.format("Opening of database %s completed.", filePath));
@@ -65,7 +81,7 @@ public class DbUtils {
         try {
             tempFile = File.createTempFile(String.format("countary_demo_%d", System.currentTimeMillis()), ".sqlite.tmp");
             tempFile.deleteOnExit();
-            String dbUrl = String.format("jdbc:sqlite:%s", tempFile);
+            String dbUrl = databaseUrl(tempFile.toString());
             settings.setDatabaseUrl(dbUrl, false);
             settings.setDatabasePath(tempFile.getAbsolutePath());
             List<String> meta = IOUtils.readLines(Objects
@@ -112,7 +128,7 @@ public class DbUtils {
         File file = userInterface.newDatabaseFile();
         if (file != null) {
             String filePath = file.getAbsolutePath();
-            String dbUrl = String.format("jdbc:sqlite:%s", filePath);
+            String dbUrl = databaseUrl(filePath);
             backupDatabaseSettings(settings);
             settings.setDatabaseUrl(dbUrl);
             settings.setDatabasePath(filePath);

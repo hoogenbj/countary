@@ -61,13 +61,28 @@ public class UserInterfaceImpl implements UserInterface {
         return fileChooser.showSaveDialog(OWNER_WINDOW);
     }
 
+    /**
+     * The folder the backup and restore file choosers start in: the remembered backup folder if it is still a
+     * folder, otherwise the home folder. The remembered folder can disappear, e.g. a removed USB drive, and the
+     * chooser fails if its initial directory isn't an existing folder. Null when no backup folder is remembered.
+     */
+    static File backupDirectory(String backupPath) {
+        if (backupPath == null)
+            return null;
+        File directory = new File(backupPath);
+        if (directory.isDirectory())
+            return directory;
+        File home = new File(System.getProperty("user.home"));
+        return home.isDirectory() ? home : null;
+    }
+
     @Override
     public File restoreDatabaseFromFile(Settings settings) {
         FileChooser fileChooser = new FileChooser();
         fileChooser.setTitle("Restore database from file:");
-        String backupPath = settings.getBackupPath();
-        if (backupPath != null)
-            fileChooser.setInitialDirectory(new File(backupPath));
+        File initialDirectory = backupDirectory(settings.getBackupPath());
+        if (initialDirectory != null)
+            fileChooser.setInitialDirectory(initialDirectory);
         fileChooser.getExtensionFilters().addAll(
                 new FileChooser.ExtensionFilter("Database Backup Files", "*.backup"),
                 new FileChooser.ExtensionFilter("All Files", "*.*"));
@@ -78,15 +93,9 @@ public class UserInterfaceImpl implements UserInterface {
     public File backupDatabaseToFile(Settings settings) {
         FileChooser fileChooser = new FileChooser();
         fileChooser.setTitle("Backup database to file:");
-        String backupPath = settings.getBackupPath();
-        if (backupPath != null) {
-            File backupDirectory = new File(backupPath);
-            if (!backupDirectory.exists()) {
-                // Reset to safe path if setting somehow got changed to an invalid path
-                backupDirectory = new File(System.getProperty("user.home"));
-            }
-            fileChooser.setInitialDirectory(backupDirectory);
-        }
+        File initialDirectory = backupDirectory(settings.getBackupPath());
+        if (initialDirectory != null)
+            fileChooser.setInitialDirectory(initialDirectory);
         LocalDateTime now = LocalDateTime.now();
         String timestamp = new DateTimeFormatterBuilder()
                 .appendPattern("yyyyMMddHHmmss")
