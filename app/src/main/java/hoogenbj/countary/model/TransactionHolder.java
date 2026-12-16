@@ -160,12 +160,15 @@ public class TransactionHolder {
         if (this == o) return true;
         if (o == null || getClass() != o.getClass()) return false;
         TransactionHolder that = (TransactionHolder) o;
-        return transaction.get().equals(that.transaction.get());
+        return Objects.equals(transactionProperty().get(), that.transactionProperty().get());
     }
 
+    /**
+     * From the transaction, like {@link #equals}, so that equal holders have equal hash codes.
+     */
     @Override
     public int hashCode() {
-        return Objects.hash(transaction);
+        return Objects.hashCode(transactionProperty().get());
     }
 
     private void setDescription(String description) {

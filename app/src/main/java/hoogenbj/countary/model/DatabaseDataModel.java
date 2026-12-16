@@ -259,13 +259,9 @@ public class DatabaseDataModel implements DataModel {
 
     @Override
     public boolean tableExists(String tableName) throws SQLException {
-        try (Connection connection = DriverManager.getConnection(settings.getDatabaseUrl(), connectionProperties)) {
-            DatabaseMetaData md = connection.getMetaData();
-            ResultSet rs = md.getTables(null, null, tableName, null);
-            int count = 0;
-            while (rs.next())
-                count++;
-            return count > 0;
+        try (Connection connection = DriverManager.getConnection(settings.getDatabaseUrl(), connectionProperties);
+             ResultSet rs = connection.getMetaData().getTables(null, null, tableName, null)) {
+            return rs.next();
         }
     }
 
