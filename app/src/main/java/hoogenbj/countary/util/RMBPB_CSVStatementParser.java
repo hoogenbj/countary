@@ -16,7 +16,6 @@
 package hoogenbj.countary.util;
 
 import java.io.IOException;
-import java.math.BigDecimal;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -57,12 +56,14 @@ public class RMBPB_CSVStatementParser implements StatementParser {
                         // ignore first two lines.
                         break;
                     case 2: {
-                        String[] fields = line.split(",");
-                        parsedStatement.setAccountHolder(fields[1].trim()+" "+fields[2].trim());
+                        List<String> fields = fields(line, 3);
+                        parsedStatement.setAccountHolder(fields.get(1) + " " + fields.get(2));
+                        break;
                     }
                     case 3: {
-                        String[] fields = line.split(",");
-                        parsedStatement.setAccountNumber(fields[1].trim());
+                        List<String> fields = fields(line, 3);
+                        parsedStatement.setAccountNumber(fields.get(1));
+                        break;
                     }
                     case 4:
                     case 5:
@@ -70,15 +71,20 @@ public class RMBPB_CSVStatementParser implements StatementParser {
                         // ignore these lines
                         break;
                     default: {
+                        if (line.isBlank())
+                            break;
                         ParsedStatement.Line l = new ParsedStatement.Line();
-                        String[] fields = line.split(",");
+                        // Date, Amount, Balance, Description: the description is the rest of the line, commas and all.
+                        List<String> fields = fields(line, 4);
+                        if (fields.size() < 4)
+                            throw new IllegalArgumentException("Expected Date, Amount, Balance and Description");
                         Calendar postingDate = Calendar.getInstance();
-                        postingDate.setTime(dateFormat.parse(fields[0].trim()));
+                        postingDate.setTime(dateFormat.parse(fields.get(0)));
                         l.setPostedOn(postingDate);
-                        l.setAmount(new BigDecimal(fields[1].trim()));
-                        l.setBalance(new BigDecimal(fields[2].trim()));
-                        l.setDescription(fields[3].trim());
-                        Matcher matcher = txDatePattern.matcher(fields[3]);
+                        l.setAmount(ParseUtils.requireBigDecimal(fields.get(1), "Amount"));
+                        l.setBalance(ParseUtils.requireBigDecimal(fields.get(2), "Balance"));
+                        l.setDescription(fields.get(3));
+                        Matcher matcher = txDatePattern.matcher(fields.get(3));
                         if (matcher.find()) {
                             String dateField = matcher.group(1);
                             String yearPortion = String.valueOf(postingDate.get(Calendar.YEAR));
@@ -99,5 +105,33 @@ public class RMBPB_CSVStatementParser implements StatementParser {
             throw new StatementParseException(uri.getPath(), lineCount + 1, e);
         }
         return parsedStatement;
+    }
+
+    /**
+     * Splits a CSV line into at most {@code limit} trimmed fields; the last takes the rest of the line. A comma inside
+     * double quotes is part of the field, and the quotes are removed ("" inside quotes is one quote).
+     */
+    static List<String> fields(String line, int limit) {
+        List<String> fields = new ArrayList<>();
+        StringBuilder field = new StringBuilder();
+        boolean quoted = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c == '"') {
+                if (quoted && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                    field.append('"');
+                    i++;
+                } else {
+                    quoted = !quoted;
+                }
+            } else if (c == ',' && !quoted && fields.size() < limit - 1) {
+                fields.add(field.toString().trim());
+                field.setLength(0);
+            } else {
+                field.append(c);
+            }
+        }
+        fields.add(field.toString().trim());
+        return fields;
     }
 }

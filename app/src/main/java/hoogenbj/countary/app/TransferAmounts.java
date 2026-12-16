@@ -20,10 +20,6 @@ import hoogenbj.countary.util.ParseUtils;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.text.DecimalFormat;
-import java.text.DecimalFormatSymbols;
-import java.text.ParsePosition;
-import java.util.Locale;
 
 /**
  * Rules for the amounts entered in the dialogs that transfer a budget's balance to another budget.
@@ -69,20 +65,10 @@ final class TransferAmounts {
     }
 
     /**
-     * Parses the whole of the text as an amount, e.g. "1,234.56", "1234.56" or "-50". Returns null instead of
-     * throwing when the text isn't a number, so that a typing mistake is rejected like any other invalid amount.
+     * Parses the whole of the text as an amount, or returns null so that a typing mistake is rejected like any other
+     * invalid amount. See {@link ParseUtils#parseBigDecimal(String)}.
      */
     static BigDecimal parseAmount(String text) {
-        if (text == null || text.isBlank())
-            return null;
-        DecimalFormat format = new DecimalFormat(ParseUtils.DECIMAL_FORMAT_SYMBOLS,
-                DecimalFormatSymbols.getInstance(Locale.ENGLISH));
-        format.setParseBigDecimal(true);
-        String trimmed = text.trim();
-        ParsePosition position = new ParsePosition(0);
-        Number number = format.parse(trimmed, position);
-        if (number == null || position.getIndex() != trimmed.length())
-            return null;
-        return (BigDecimal) number;
+        return ParseUtils.parseBigDecimal(text);
     }
 }

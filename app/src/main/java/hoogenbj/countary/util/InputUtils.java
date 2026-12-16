@@ -51,6 +51,20 @@ public class InputUtils {
         });
     }
 
+    /**
+     * For text that must be filled in, such as a name: spaces alone don't count.
+     */
+    public static boolean isNotBlank(String text) {
+        return text != null && !text.isBlank();
+    }
+
+    /**
+     * For text that must be an amount, such as 1500, -12.50 or 1,500.00.
+     */
+    public static boolean isAmount(String text) {
+        return ParseUtils.parseBigDecimal(text) != null;
+    }
+
     public void setCallback(Runnable callback) {
         this.callback = callback;
     }

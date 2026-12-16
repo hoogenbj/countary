@@ -54,8 +54,8 @@ public class BankZeroStatementParser implements StatementParser {
                 throw new RuntimeException("Unable to parse date from: " + complete, e);
             }
             String description = fields[3] + "," + fields[4] + "," + fields[5];
-            BigDecimal amount = ParseUtils.parseBigDecimal(stripQuotesAndWhiteSpace(fields[7]));
-            BigDecimal balance = ParseUtils.parseBigDecimal(stripQuotesAndWhiteSpace(fields[8]));
+            BigDecimal amount = ParseUtils.requireBigDecimal(stripQuotesAndWhiteSpace(fields[7]), "Amount");
+            BigDecimal balance = ParseUtils.requireBigDecimal(stripQuotesAndWhiteSpace(fields[8]), "Balance");
             line.setPostedOn(postingDate);
             line.setDescription(description);
             line.setBalance(balance);

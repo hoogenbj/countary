@@ -20,6 +20,7 @@ import hoogenbj.countary.model.Budget;
 import hoogenbj.countary.model.BudgetItem;
 import hoogenbj.countary.model.DataModel;
 import hoogenbj.countary.model.Item;
+import hoogenbj.countary.util.ParseUtils;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
@@ -31,8 +32,6 @@ import javafx.scene.text.Text;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.sql.SQLException;
-import java.text.DecimalFormat;
-import java.text.ParseException;
 import java.util.Objects;
 import java.util.Set;
 
@@ -87,11 +86,7 @@ public class CreateBudgetItemDlgController extends Dialog<BudgetItem> {
 
     private BudgetItem composeResult() {
         try {
-            BigDecimal planned;
-            if (plannedField.getText().isEmpty())
-                planned = BigDecimal.ZERO;
-            else
-                planned = new BigDecimal(plannedField.getText());
+            BigDecimal planned = planned(plannedField.getText());
             return dataModel.addItemToBudget(budget, item, planned, noteField.getText());
         } catch (SQLException e) {
             throw new RuntimeException("Unable to retrieve tags for item", e);
@@ -107,14 +102,18 @@ public class CreateBudgetItemDlgController extends Dialog<BudgetItem> {
     }
 
     private void inputValidation(ActionEvent event) {
-        if (!plannedField.getText().isEmpty()) {
-            DecimalFormat decimalFormat = new DecimalFormat("#,###,###,###.00");
-            try {
-                decimalFormat.parse(plannedField.getText());
-            } catch (ParseException e) {
-                ui.showError("The planned field does not contain a valid decimal value");
-                event.consume();
-            }
+        if (planned(plannedField.getText()) == null) {
+            ui.showError("The planned field does not contain a valid amount, such as 1500 or 1,500.00");
+            event.consume();
         }
+    }
+
+    /**
+     * The planned amount typed: zero if nothing was typed, or null if the text isn't an amount.
+     */
+    static BigDecimal planned(String text) {
+        if (text == null || text.isBlank())
+            return BigDecimal.ZERO;
+        return ParseUtils.parseBigDecimal(text);
     }
 }

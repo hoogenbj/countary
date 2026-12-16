@@ -95,7 +95,7 @@ public class CreateItemDlgController extends Dialog<Item> implements Initializab
     public void initialize(URL location, ResourceBundle resources) {
         kindChoiceBox.setItems(FXCollections.observableArrayList(Kind.Annual, Kind.Monthly, Kind.AdHoc));
         InputUtils inputUtils = new InputUtils(this::checkInputs);
-        inputUtils.observeChangesInInput(name.textProperty(), inputState, Inputs.Name);
+        inputUtils.observeChangesInInput(name.textProperty(), inputState, Inputs.Name, InputUtils::isNotBlank);
         inputUtils.observeChangesInInput(kindChoiceBox.valueProperty(), inputState, Inputs.Kind);
         kindChoiceBox.getSelectionModel().selectedItemProperty().addListener((observable, oldValue, newValue) -> {
             if (newValue != null && !newValue.equals(oldValue)) {

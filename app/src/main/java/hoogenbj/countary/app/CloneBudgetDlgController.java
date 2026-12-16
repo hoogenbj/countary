@@ -110,7 +110,7 @@ public class CloneBudgetDlgController extends Dialog<Map<String, Object>> implem
         EnumSet<Inputs> some = EnumSet.of(Inputs.CopyActual, Inputs.TransferBalance, Inputs.Name);
         Runnable forAllExceptBudgetItem = () -> okButton.setDisable(!inputState.containsAll(some));
         InputUtils inputUtils = new InputUtils(forAll);
-        inputUtils.observeChangesInInput(name.textProperty(), inputState, Inputs.Name, (string) -> !string.isEmpty());
+        inputUtils.observeChangesInInput(name.textProperty(), inputState, Inputs.Name, InputUtils::isNotBlank);
         inputState.add(Inputs.CopyActual);
         inputUtils.observeChangesInInput(copyActualToPlanned.selectedProperty(), inputState, Inputs.CopyActual);
         inputUtils.observeChangesInInput(toBudgetItem.valueProperty(), inputState, Inputs.BudgetItem);

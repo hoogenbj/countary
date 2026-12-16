@@ -84,7 +84,7 @@ public class CreateBudgetDlgController extends Dialog<Budget> implements Initial
         InputUtils inputUtils = new InputUtils(() -> {
             okButton.setDisable(!inputState.containsAll(all));
         });
-        inputUtils.observeChangesInInput(name.textProperty(), inputState, Inputs.Name);
+        inputUtils.observeChangesInInput(name.textProperty(), inputState, Inputs.Name, InputUtils::isNotBlank);
         inputUtils.observeChangesInInput(kindChoiceBox.valueProperty(), inputState, Inputs.Kind);
         Platform.runLater(() -> name.requestFocus());
     }

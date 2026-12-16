@@ -98,9 +98,13 @@ public class CreateAccountDlgController extends Dialog<Account> implements Initi
         manageCustomColors(settings, tagColor);
         EnumSet<Inputs> all = EnumSet.allOf(Inputs.class);
         InputUtils inputUtils = new InputUtils(() -> okButton.setDisable(!inputState.containsAll(all)));
-        inputUtils.observeChangesInInput(accountName.textProperty(), inputState, Inputs.AccountName);
-        inputUtils.observeChangesInInput(accountNumber.textProperty(), inputState, Inputs.AccountNumber);
-        inputUtils.observeChangesInInput(bankName.textProperty(), inputState, Inputs.BankName);
-        inputUtils.observeChangesInInput(branchCode.textProperty(), inputState, Inputs.BranchCode);
+        inputUtils.observeChangesInInput(accountName.textProperty(), inputState, Inputs.AccountName,
+                InputUtils::isNotBlank);
+        inputUtils.observeChangesInInput(accountNumber.textProperty(), inputState, Inputs.AccountNumber,
+                InputUtils::isNotBlank);
+        inputUtils.observeChangesInInput(bankName.textProperty(), inputState, Inputs.BankName,
+                InputUtils::isNotBlank);
+        inputUtils.observeChangesInInput(branchCode.textProperty(), inputState, Inputs.BranchCode,
+                InputUtils::isNotBlank);
     }
 }

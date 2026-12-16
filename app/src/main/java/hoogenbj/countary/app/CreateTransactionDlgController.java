@@ -118,9 +118,10 @@ public class CreateTransactionDlgController extends Dialog<Transaction> implemen
         InputUtils inputUtils = new InputUtils(() -> {
             okButton.setDisable(!inputState.containsAll(all));
         });
-        inputUtils.observeChangesInInput(amountField.textProperty(), inputState, Inputs.Amount);
-        inputUtils.observeChangesInInput(balanceField.textProperty(), inputState, Inputs.Balance);
-        inputUtils.observeChangesInInput(descriptionField.textProperty(), inputState, Inputs.Description);
+        inputUtils.observeChangesInInput(amountField.textProperty(), inputState, Inputs.Amount, InputUtils::isAmount);
+        inputUtils.observeChangesInInput(balanceField.textProperty(), inputState, Inputs.Balance, InputUtils::isAmount);
+        inputUtils.observeChangesInInput(descriptionField.textProperty(), inputState, Inputs.Description,
+                InputUtils::isNotBlank);
         inputUtils.observeChangesInInput(postedField.valueProperty(), inputState, Inputs.PostedOn);
     }
 }
