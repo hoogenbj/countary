@@ -48,7 +48,7 @@ public class OFXStatementParser implements StatementParser {
         public BigDecimal balance;
 
         public boolean isValid() {
-            return description != null && postingDate != null && amount != null && balance != null;
+            return description != null && postingDate != null && amount != null;
         }
 
         @Override
@@ -113,17 +113,18 @@ public class OFXStatementParser implements StatementParser {
         if (parsedStatement.getAccountNumber() == null || parsedStatement.getAccountNumber().isEmpty())
             throw new RuntimeException(String.format("Expected to find account number in tag %s of " +
                     "statement at %s but found nothing", ACCTID, uri.getPath()));
-        final BigDecimal[] runningBalance = {null};
+        final BigDecimal[] ledgerBalance = {null};
         tags.get(LEDGERBAL).getChildren().forEach(tag -> {
             if (tag instanceof SimpleTag simpleTag) {
                 if (tag.getName().equals(BALAMT)) {
-                    runningBalance[0] = ParseUtils.parseBigDecimal(simpleTag.getContent());
+                    ledgerBalance[0] = ParseUtils.parseBigDecimal(simpleTag.getContent());
                 }
             }
         });
-        if (runningBalance[0] == null)
+        if (ledgerBalance[0] == null)
             throw new RuntimeException(String.format("Unable to get %s from %s tag in statement at %s", BALAMT,
                     LEDGERBAL, uri.getPath()));
+        List<OFXTransaction> transactions = new ArrayList<>();
         final int[] transactionCount = {0};
         tags.get(BANKTRANLIST).getChildren().forEach(t -> {
             transactionCount[0] = transactionCount[0] + 1;
@@ -143,12 +144,7 @@ public class OFXStatementParser implements StatementParser {
                                             uri.getPath()), e);
                                 }
                             }
-                            case "TRNAMT" -> {
-                                BigDecimal amount = ParseUtils.parseBigDecimal(simpleTag.getContent());
-                                transaction.amount = amount;
-                                transaction.balance = runningBalance[0];
-                                runningBalance[0] = runningBalance[0].subtract(amount);
-                            }
+                            case "TRNAMT" -> transaction.amount = ParseUtils.parseBigDecimal(simpleTag.getContent());
                             case "MEMO" ->
                                     transaction.description = StringEscapeUtils.unescapeXml(simpleTag.getContent());
                         }
@@ -158,16 +154,12 @@ public class OFXStatementParser implements StatementParser {
                     throw new RuntimeException(String.format("Expected to find MEMO, TRNAMT, DTPOSTED in " +
                                     "transaction number %d of statement at %s, but instead found %s", transactionCount[0],
                             uri.getPath(), transaction));
-                ParsedStatement.Line l = new ParsedStatement.Line();
-                l.setDescription(transaction.description);
-                l.setAmount(transaction.amount);
-                l.setBalance(transaction.balance);
-                l.setPostedOn(transaction.postingDate);
                 Matcher matcher = txDatePattern.matcher(transaction.description);
+                Calendar txDate = null;
                 if (matcher.find()) {
                     String dateField = matcher.group(1);
                     String yearPortion = String.valueOf(transaction.postingDate.get(Calendar.YEAR));
-                    Calendar txDate = Calendar.getInstance();
+                    txDate = Calendar.getInstance();
                     String completeDate = dateField + " " + yearPortion;
                     try {
                         txDate.setTime(txDateFormat.parse(completeDate));
@@ -180,11 +172,43 @@ public class OFXStatementParser implements StatementParser {
                         // transaction date is in the previous year
                         txDate.set(Calendar.YEAR, transaction.postingDate.get(Calendar.YEAR) - 1);
                     }
-                    l.setTransactionDate(txDate);
                 }
+                transactions.add(transaction);
+                ParsedStatement.Line l = new ParsedStatement.Line();
+                l.setDescription(transaction.description);
+                l.setAmount(transaction.amount);
+                l.setPostedOn(transaction.postingDate);
+                if (txDate != null)
+                    l.setTransactionDate(txDate);
                 statementLines.add(l);
             }
         });
+        assignBalances(transactions, ledgerBalance[0]);
+        for (int i = 0; i < transactions.size(); i++)
+            statementLines.get(i).setBalance(transactions.get(i).balance);
         return parsedStatement;
+    }
+
+    /**
+     * Gives each transaction the account balance after it was applied, working back from the ledger balance,
+     * which is the balance after the most recent transaction.
+     * <p>
+     * Banks list transactions in different orders: RMB Private Bank lists the newest first, Capitec the oldest
+     * first. The order is detected by comparing the posting dates of the first and last transactions. When they
+     * fall on the same day the order can't be told, and newest first is assumed.
+     */
+    static void assignBalances(List<OFXTransaction> transactions, BigDecimal ledgerBalance) {
+        if (transactions.isEmpty())
+            return;
+        boolean oldestFirst = transactions.get(0).postingDate
+                .before(transactions.get(transactions.size() - 1).postingDate);
+        List<OFXTransaction> newestFirst = new ArrayList<>(transactions);
+        if (oldestFirst)
+            Collections.reverse(newestFirst);
+        BigDecimal balance = ledgerBalance;
+        for (OFXTransaction transaction : newestFirst) {
+            transaction.balance = balance;
+            balance = balance.subtract(transaction.amount);
+        }
     }
 }
