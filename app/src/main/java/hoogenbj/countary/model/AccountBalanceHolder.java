@@ -22,12 +22,6 @@ public class AccountBalanceHolder {
         this.originalAmount = amount;
         setAccountName(account.name());
         setAmount(amount);
-        amountProperty().addListener((observable, oldValue, newValue) -> {
-            if (newValue != null && !newValue.equals(oldValue) && newValue.signum() == oldValue.signum() &&
-                    newValue.abs().compareTo(oldValue.abs()) < 1) {
-
-            }
-        });
     }
 
     public Account getAccount() {
