@@ -40,13 +40,19 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter:5.14.4")
 }
 
+// JavaFX loads its native libraries, which Java 24 and later warn about unless native access is enabled.
+// The app runs JavaFX as the javafx.graphics module; the tests run it from the classpath (ALL-UNNAMED).
+def nativeAccessForJavaFX = '--enable-native-access=javafx.graphics'
+
 test {
     useJUnitPlatform()
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
 }
 
 application {
     mainModule.set('hoogenbj.countary')
     mainClass.set('hoogenbj.countary.app.CountaryApp')
+    applicationDefaultJvmArgs = [nativeAccessForJavaFX]
 }
 
 ext.os = org.gradle.internal.os.OperatingSystem.current()
@@ -55,6 +61,7 @@ jlink {
     options = ['--compress', '2', '--no-header-files', '--no-man-pages', '--ignore-signing-information']
     launcher {
         name = 'Countary'
+        jvmArgs = [nativeAccessForJavaFX]
     }
     jpackage {
         if (os.macOsX) {
@@ -82,7 +89,7 @@ jlink {
         installerOptions += '--license-file'
         installerOptions += '../LICENSE'
         installerOptions += '--copyright'
-        installerOptions += 'JA Hoogenboezem 2026'
+        installerOptions += 'JA Hoogenboezem 2023-2027'
         installerOptions += '--description'
         installerOptions += "Countary - an opinionated budgeting program"
     }
