@@ -414,11 +414,20 @@ public class TransactionController implements ControllerHelpers {
                     if (parsedStatement.getAccountNumber() != null && !parsedStatement.getAccountNumber().equals(transactionModel.getAccount().number())) {
                         userInterface.showError(String.format("Account number %s in statement is wrong", parsedStatement.getAccountNumber()));
                     } else {
-                        List<Integer> hashes = parsedStatement.getLines().stream().map(ParsedStatement.Line::hashCode).toList();
+                        // New transactions are stored with duplicateKey(). Transactions imported by earlier
+                        // versions were stored with hashCode(), so look for either.
+                        Set<Long> hashes = new HashSet<>();
+                        parsedStatement.getLines().forEach(line -> {
+                            hashes.add(line.duplicateKey());
+                            hashes.add((long) line.hashCode());
+                        });
                         List<ParsedStatement.Line> noDups;
                         try {
-                            Set<Integer> matchingHashCodes = new HashSet<>(model.getTransactionHashesMatchingHashCodes(hashes));
-                            noDups = parsedStatement.getLines().stream().filter(line -> !matchingHashCodes.contains(line.hashCode())).toList();
+                            Set<Long> matching = model.getMatchingTransactionHashes(accounts.getValue(), hashes);
+                            noDups = parsedStatement.getLines().stream()
+                                    .filter(line -> !matching.contains(line.duplicateKey())
+                                            && !matching.contains((long) line.hashCode()))
+                                    .toList();
                         } catch (SQLException e) {
                             throw new RuntimeException("Exception while looking for duplicate transactions", e);
                         }

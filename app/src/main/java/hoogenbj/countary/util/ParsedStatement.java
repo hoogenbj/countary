@@ -16,6 +16,10 @@
 package hoogenbj.countary.util;
 
 import java.math.BigDecimal;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.List;
@@ -35,6 +39,7 @@ public class ParsedStatement {
         private BigDecimal amount;
         private BigDecimal balance;
         private String description;
+        private String bankTransactionId;
 
         public Line(Calendar postedOn, Calendar transactionDate, BigDecimal amount, BigDecimal balance, String description) {
             this.postedOn = postedOn;
@@ -87,6 +92,17 @@ public class ParsedStatement {
             return description;
         }
 
+        /**
+         * The bank's own unique id for the transaction (OFX FITID), or null when the statement format has none.
+         */
+        public String getBankTransactionId() {
+            return bankTransactionId;
+        }
+
+        public void setBankTransactionId(String bankTransactionId) {
+            this.bankTransactionId = bankTransactionId;
+        }
+
         @Override
         public String toString() {
             SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
@@ -99,9 +115,56 @@ public class ParsedStatement {
                     '}';
         }
 
+        /**
+         * The hash stored with transactions imported before {@link #duplicateKey()} was introduced. It depends on
+         * the JVM's time zone and locale (through {@link Calendar#hashCode()}) and on the scale of the amounts, so
+         * it is only used to recognise those older transactions when a statement is imported again.
+         */
         @Override
         public int hashCode() {
             return Objects.hash(postedOn, description, amount, transactionDate, balance);
+        }
+
+        /**
+         * A 64-bit key identifying this line for duplicate detection.
+         * <p>
+         * When the bank supplies its own transaction id (OFX FITID) the key is derived from that alone, so it doesn't
+         * depend on the computed balance or the wording of the description. Otherwise it is derived from the line's
+         * content. Unlike {@link #hashCode()} it gives the same value regardless of time zone, locale, or the number
+         * of decimals an amount is written with. Dates contribute their calendar day only.
+         */
+        public long duplicateKey() {
+            if (bankTransactionId != null && !bankTransactionId.isBlank())
+                return toKey("FITID\u001F" + bankTransactionId.trim());
+            return toKey(String.join("\u001F",
+                    day(postedOn),
+                    day(transactionDate),
+                    decimal(amount),
+                    decimal(balance),
+                    description == null ? "" : description));
+        }
+
+        /**
+         * Hashes a canonical text form of a line to a 64-bit key.
+         */
+        private static long toKey(String canonical) {
+            try {
+                byte[] digest = MessageDigest.getInstance("SHA-256").digest(canonical.getBytes(StandardCharsets.UTF_8));
+                return ByteBuffer.wrap(digest, 0, Long.BYTES).getLong();
+            } catch (NoSuchAlgorithmException e) {
+                throw new IllegalStateException("SHA-256 is not available", e);
+            }
+        }
+
+        private static String day(Calendar calendar) {
+            if (calendar == null)
+                return "";
+            return String.format("%04d-%02d-%02d", calendar.get(Calendar.YEAR),
+                    calendar.get(Calendar.MONTH) + 1, calendar.get(Calendar.DAY_OF_MONTH));
+        }
+
+        private static String decimal(BigDecimal value) {
+            return value == null ? "" : value.stripTrailingZeros().toPlainString();
         }
     }
 

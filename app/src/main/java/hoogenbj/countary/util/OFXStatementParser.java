@@ -46,6 +46,7 @@ public class OFXStatementParser implements StatementParser {
         public Calendar postingDate;
         public BigDecimal amount;
         public BigDecimal balance;
+        public String fitid;
 
         public boolean isValid() {
             return description != null && postingDate != null && amount != null;
@@ -58,6 +59,7 @@ public class OFXStatementParser implements StatementParser {
                     ", postingDate=" + postingDate +
                     ", amount=" + amount +
                     ", balance=" + balance +
+                    ", fitid=" + fitid +
                     '}';
         }
     }
@@ -145,6 +147,7 @@ public class OFXStatementParser implements StatementParser {
                                 }
                             }
                             case "TRNAMT" -> transaction.amount = ParseUtils.parseBigDecimal(simpleTag.getContent());
+                            case "FITID" -> transaction.fitid = simpleTag.getContent().trim();
                             case "MEMO" ->
                                     transaction.description = StringEscapeUtils.unescapeXml(simpleTag.getContent());
                         }
@@ -178,6 +181,7 @@ public class OFXStatementParser implements StatementParser {
                 l.setDescription(transaction.description);
                 l.setAmount(transaction.amount);
                 l.setPostedOn(transaction.postingDate);
+                l.setBankTransactionId(transaction.fitid);
                 if (txDate != null)
                     l.setTransactionDate(txDate);
                 statementLines.add(l);

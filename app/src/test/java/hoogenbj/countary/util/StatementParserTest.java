@@ -82,6 +82,117 @@ public class StatementParserTest {
         assertEquals(line2.hashCode(), line1.hashCode());
     }
 
+    private static ParsedStatement.Line sampleLine(String amount, String balance) {
+        // Built the way the parsers build lines: dates at the start of the day in the default time zone.
+        Calendar postedOn = GregorianCalendar.from(LocalDate.of(2024, 3, 8).atStartOfDay(ZoneId.systemDefault()));
+        Calendar transactionDate = GregorianCalendar.from(LocalDate.of(2024, 3, 5).atStartOfDay(ZoneId.systemDefault()));
+        return new ParsedStatement.Line(postedOn, transactionDate, new BigDecimal(amount), new BigDecimal(balance),
+                "Groceries (Card 1234)");
+    }
+
+    @Test
+    public void duplicateKeyIgnoresTimeZoneAndLocaleTest() {
+        TimeZone defaultZone = TimeZone.getDefault();
+        Locale defaultLocale = Locale.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Africa/Johannesburg"));
+            Locale.setDefault(Locale.forLanguageTag("en-ZA"));
+            ParsedStatement.Line inSouthAfrica = sampleLine("-63.97", "20151.53");
+            TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
+            Locale.setDefault(Locale.US);
+            ParsedStatement.Line inNewYork = sampleLine("-63.97", "20151.53");
+            assertEquals(inSouthAfrica.duplicateKey(), inNewYork.duplicateKey());
+        } finally {
+            TimeZone.setDefault(defaultZone);
+            Locale.setDefault(defaultLocale);
+        }
+    }
+
+    @Test
+    public void duplicateKeyIgnoresTrailingZerosTest() {
+        assertEquals(sampleLine("-100.00", "500.00").duplicateKey(), sampleLine("-100.0", "500").duplicateKey());
+    }
+
+    @Test
+    public void duplicateKeyDistinguishesSameAmountOnSameDayTest() {
+        // Two identical purchases on the same day differ only in the balance after each.
+        assertNotEquals(sampleLine("-63.97", "20151.53").duplicateKey(), sampleLine("-63.97", "20087.56").duplicateKey());
+    }
+
+    private static hoogenbj.countary.util.ofx2.TransactionLine ofx2Line(String fitid, String balance) {
+        hoogenbj.countary.util.ofx2.TransactionLine line = new hoogenbj.countary.util.ofx2.TransactionLine();
+        ParsedStatement.Line sample = sampleLine("-63.97", balance);
+        line.setPostedOn(sample.getPostedOn());
+        line.setTransactionDate(sample.getTransactionDate());
+        line.setAmount(sample.getAmount());
+        line.setBalance(sample.getBalance());
+        line.setDescription(sample.getDescription());
+        line.setFitid(fitid);
+        return line;
+    }
+
+    @Test
+    public void ofx2DuplicateKeyUsesFitidTest() {
+        // Same FITID: the same transaction, even if the computed balance differs between statements.
+        assertEquals(ofx2Line("89359135403", "20151.53").duplicateKey(), ofx2Line("89359135403", "999.99").duplicateKey());
+        // Different FITID: different transactions, even with identical content.
+        assertNotEquals(ofx2Line("89359135403", "20151.53").duplicateKey(), ofx2Line("89390997034", "20151.53").duplicateKey());
+        // No FITID: falls back to the content-based key.
+        assertEquals(sampleLine("-63.97", "20151.53").duplicateKey(), ofx2Line(null, "20151.53").duplicateKey());
+    }
+
+    @Test
+    public void ofx2StatementLinesHaveFitidKeysTest() throws Exception {
+        ParsedStatement parsedStatement = new OFX2StatementParser().parse(Objects.requireNonNull(this.getClass()
+                .getResource("CapitecBankTransactionHistory_OFX2.ofx")).toURI());
+        Set<Long> keys = new HashSet<>();
+        for (ParsedStatement.Line line : parsedStatement.getLines()) {
+            hoogenbj.countary.util.ofx2.TransactionLine ofx2 = (hoogenbj.countary.util.ofx2.TransactionLine) line;
+            assertNotNull(ofx2.getFitid());
+            assertEquals(ofx2Line(ofx2.getFitid(), "0").duplicateKey(), line.duplicateKey());
+            keys.add(line.duplicateKey());
+        }
+        assertEquals(parsedStatement.getLines().size(), keys.size());
+    }
+
+    private static long fitidKey(String fitid) {
+        ParsedStatement.Line line = new ParsedStatement.Line();
+        line.setBankTransactionId(fitid);
+        return line.duplicateKey();
+    }
+
+    private void assertOfx1LinesUseFitid(String resource, int expectedLines) throws Exception {
+        ParsedStatement parsedStatement = new OFXStatementParser().parse(Objects.requireNonNull(this.getClass()
+                .getResource(resource)).toURI());
+        assertEquals(expectedLines, parsedStatement.getLines().size());
+        Set<Long> keys = new HashSet<>();
+        for (ParsedStatement.Line line : parsedStatement.getLines()) {
+            assertNotNull(line.getBankTransactionId());
+            assertEquals(fitidKey(line.getBankTransactionId()), line.duplicateKey());
+            // The old hash stays content-based, so OFX1 transactions imported before are still recognised.
+            assertEquals(Objects.hash(line.getPostedOn(), line.getDescription(), line.getAmount(),
+                    line.getTransactionDate(), line.getBalance()), line.hashCode());
+            keys.add(line.duplicateKey());
+        }
+        assertEquals(expectedLines, keys.size());
+    }
+
+    @Test
+    public void ofx1CapitecLinesUseFitidTest() throws Exception {
+        assertOfx1LinesUseFitid("CapitecBankTransactionHistory_OFX1.ofx", 36);
+    }
+
+    @Test
+    public void ofx1RmbLinesUseFitidTest() throws Exception {
+        assertOfx1LinesUseFitid("rmbpb_account.ofx", 35);
+    }
+
+    @Test
+    public void ofx1AndOfx2ShareFitidKeysTest() {
+        // The same FITID gives the same key whichever OFX version the statement was downloaded in.
+        assertEquals(fitidKey("89359135403"), ofx2Line("89359135403", "1.00").duplicateKey());
+    }
+
     private static ParsedStatement.Line parseLine(String[] fields) {
         final int[] fieldCount = {0};
         DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("dd/MM/yyyy");

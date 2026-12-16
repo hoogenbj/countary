@@ -54,7 +54,10 @@ public interface DataModel {
 
     Account createAccount(Account account) throws SQLException;
 
-    List<Integer> getTransactionHashesMatchingHashCodes(List<Integer> hashes) throws SQLException;
+    /**
+     * Returns those of the given hashes that are already stored with a transaction in the given account.
+     */
+    Set<Long> getMatchingTransactionHashes(Account account, Collection<Long> hashes) throws SQLException;
 
     void saveTransactions(Account account, List<ParsedStatement.Line> lines) throws SQLException;
 

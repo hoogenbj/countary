@@ -695,15 +695,19 @@ public class DatabaseDataModel implements DataModel {
     }
 
     @Override
-    public List<Integer> getTransactionHashesMatchingHashCodes(List<Integer> hashes) throws SQLException {
-        String query = "select hash from transactions where hash in (" +
+    public Set<Long> getMatchingTransactionHashes(Account account, Collection<Long> hashes) throws SQLException {
+        Set<Long> found = new HashSet<>();
+        if (hashes.isEmpty())
+            return found;
+        // The hashes are numbers, so inlining them is safe. It also avoids SQLite's limit on bound parameters.
+        String query = "select hash from transactions where accountId = ? and hash in (" +
                 String.join(",", hashes.stream().map(String::valueOf).toList()) + ")";
-        List<Integer> found = new ArrayList<>();
         try (Connection connection = DriverManager.getConnection(settings.getDatabaseUrl(), connectionProperties);
              PreparedStatement statement = connection.prepareStatement(query)) {
+            statement.setLong(1, account.id());
             try (ResultSet rs = statement.executeQuery()) {
                 while (rs.next()) {
-                    found.add(rs.getInt(1));
+                    found.add(rs.getLong(1));
                 }
             }
         }
@@ -726,7 +730,7 @@ public class DatabaseDataModel implements DataModel {
                 statement.setBigDecimal(4, line.getAmount());
                 statement.setBigDecimal(5, line.getBalance());
                 statement.setString(6, line.getDescription());
-                statement.setInt(7, line.hashCode());
+                statement.setLong(7, line.duplicateKey());
                 statement.addBatch();
                 statement.clearParameters();
             }

@@ -1,0 +1,98 @@
+/*
+ * Copyright (c) 2026. Johan Hoogenboezem
+ *
+ *    Licensed under the Apache License, Version 2.0 (the "License");
+ *    you may not use this file except in compliance with the License.
+ *    You may obtain a copy of the License at
+ *
+ *        http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *    Unless required by applicable law or agreed to in writing, software
+ *    distributed under the License is distributed on an "AS IS" BASIS,
+ *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *    See the License for the specific language governing permissions and
+ *    limitations under the License.
+ */
+
+package hoogenbj.countary.model;
+
+import com.google.inject.Guice;
+import hoogenbj.countary.app.Settings;
+import hoogenbj.countary.util.DbUtils;
+import hoogenbj.countary.util.ParsedStatement;
+import org.apache.commons.io.IOUtils;
+import org.jmock.Expectations;
+import org.jmock.junit5.JUnit5Mockery;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+/**
+ * Duplicate detection against a real (temporary) SQLite database.
+ */
+public class DuplicateDetectionTest {
+    @RegisterExtension
+    JUnit5Mockery context = new JUnit5Mockery();
+
+    @TempDir
+    Path tempDir;
+
+    private DatabaseDataModel model;
+    private Account first;
+    private Account second;
+
+    @BeforeEach
+    void before() throws Exception {
+        Settings settings = context.mock(Settings.class);
+        String url = "jdbc:sqlite:" + tempDir.resolve("test.sqlite").toAbsolutePath();
+        context.checking(new Expectations() {{
+            allowing(settings).getDatabaseUrl();
+            will(returnValue(url));
+        }});
+        model = Guice.createInjector(binder -> binder.bind(Settings.class).toInstance(settings))
+                .getInstance(DatabaseDataModel.class);
+        model.executeStatements(IOUtils.readLines(Objects.requireNonNull(
+                DbUtils.class.getResourceAsStream("database.sql")), StandardCharsets.UTF_8));
+        first = model.createAccount(new Account(null, "First", "111", "1", "Bank", ""));
+        second = model.createAccount(new Account(null, "Second", "222", "2", "Bank", ""));
+    }
+
+    private static ParsedStatement.Line line() {
+        Calendar postedOn = new GregorianCalendar(2024, Calendar.JANUARY, 10);
+        return new ParsedStatement.Line(postedOn, null, new BigDecimal("-50.00"), new BigDecimal("950.00"), "Coffee");
+    }
+
+    @Test
+    public void matchesOnlyWithinTheSameAccount() throws Exception {
+        ParsedStatement.Line line = line();
+        model.saveTransactions(first, List.of(line));
+        assertEquals(Set.of(line.duplicateKey()), model.getMatchingTransactionHashes(first, Set.of(line.duplicateKey())));
+        assertEquals(Set.of(), model.getMatchingTransactionHashes(second, Set.of(line.duplicateKey())));
+    }
+
+    @Test
+    public void recognisesTransactionsStoredWithTheOldHash() throws Exception {
+        ParsedStatement.Line line = line();
+        long legacyHash = line.hashCode();
+        // Transactions imported before duplicateKey() was introduced were stored with hashCode().
+        model.executeStatements(List.of(String.format(
+                "insert into transactions(accountId, posting_date, amount, balance, description, hash) " +
+                        "values (%d, 0, -50.00, 950.00, 'Coffee', %d)", first.id(), legacyHash)));
+        assertEquals(Set.of(legacyHash),
+                model.getMatchingTransactionHashes(first, Set.of(line.duplicateKey(), legacyHash)));
+        assertEquals(Set.of(), model.getMatchingTransactionHashes(second, Set.of(line.duplicateKey(), legacyHash)));
+    }
+
+    @Test
+    public void emptyHashesMatchNothing() throws Exception {
+        assertEquals(Set.of(), model.getMatchingTransactionHashes(first, Set.of()));
+    }
+}

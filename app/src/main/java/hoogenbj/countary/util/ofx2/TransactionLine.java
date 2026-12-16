@@ -5,18 +5,20 @@ import hoogenbj.countary.util.ParsedStatement;
 import java.util.Objects;
 
 public class TransactionLine extends ParsedStatement.Line {
-    private String fitid;
 
     public String getFitid() {
-        return fitid;
+        return getBankTransactionId();
     }
 
     public void setFitid(String fitid) {
-        this.fitid = fitid;
+        setBankTransactionId(fitid);
     }
 
+    /**
+     * The hash stored with OFX2 transactions imported before {@link #duplicateKey()} was introduced.
+     */
     @Override
     public int hashCode() {
-        return Objects.hash(fitid);
+        return Objects.hash(getFitid());
     }
 }
