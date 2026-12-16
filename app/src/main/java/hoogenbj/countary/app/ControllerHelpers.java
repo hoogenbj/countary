@@ -19,6 +19,7 @@ package hoogenbj.countary.app;
 import hoogenbj.countary.model.BudgetHolder;
 import hoogenbj.countary.model.BudgetItemHolder;
 import hoogenbj.countary.util.ParseUtils;
+import javafx.application.Platform;
 import javafx.collections.ListChangeListener;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -34,8 +35,8 @@ import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.Arrays;
 import java.util.Locale;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 import static hoogenbj.countary.util.ParseUtils.DECIMAL_FORMAT_SYMBOLS;
@@ -56,6 +57,9 @@ public interface ControllerHelpers {
             @Override
             protected void updateItem(String item, boolean empty) {
                 super.updateItem(item, empty);
+                // Cells are reused for other rows, so clear what the last row showed.
+                setText(null);
+                setTooltip(null);
                 if (!empty && item != null && !item.isEmpty()) {
                     setText(item);
                     setTooltip(new Tooltip(item));
@@ -71,6 +75,7 @@ public interface ControllerHelpers {
                 super.updateItem(item, empty);
                 this.setText(null);
                 this.setGraphic(null);
+                this.setTooltip(null);
                 if (!empty && item != null) {
                     setText(ParseUtils.formatBigDecimal(item));
                     setTooltip(new Tooltip(item.toString()));
@@ -79,7 +84,12 @@ public interface ControllerHelpers {
         };
     }
 
-    default <S, T> TableCell<S, T> makeDeleteButton(TableColumn<S, T> tableColumn, Function<S, Future<Button>> buttonGraphicMaker) {
+    /**
+     * A cell with the row's delete button. The button may still be being made (for example while the database is
+     * asked whether the row can be deleted); it appears when ready, without the screen waiting for it.
+     */
+    default <S, T> TableCell<S, T> makeDeleteButton(TableColumn<S, T> tableColumn,
+                                                    Function<S, CompletableFuture<Button>> buttonGraphicMaker) {
         return new TableCell<>() {
             @Override
             protected void updateItem(T item, boolean empty) {
@@ -87,15 +97,30 @@ public interface ControllerHelpers {
                 this.setText(null);
                 this.setGraphic(null);
                 if (!empty && item != null) {
-                    try {
-                        S itemHolder = getTableRow().getItem();
-                        this.setGraphic(buttonGraphicMaker.apply(itemHolder).get());
-                    } catch (InterruptedException | ExecutionException e) {
-                        throw new RuntimeException("Unable to get button from future", e);
-                    }
+                    S itemHolder = getTableRow().getItem();
+                    if (itemHolder != null)
+                        showWhenReady(this, buttonGraphicMaker.apply(itemHolder),
+                                () -> !isEmpty() && getTableRow().getItem() == itemHolder);
                 }
             }
         };
+    }
+
+    /**
+     * Shows the node in the cell once it has been made, on the UI thread, if the cell still shows the row it was made
+     * for (cells are reused as the table scrolls). A failure to make it goes to the error dialog.
+     */
+    static void showWhenReady(Cell<?> cell, CompletableFuture<? extends Node> node, BooleanSupplier stillWanted) {
+        if (node.isDone() && !node.isCompletedExceptionally() && !node.isCancelled()) {
+            cell.setGraphic(node.join());
+            return;
+        }
+        node.whenComplete((made, error) -> Platform.runLater(() -> {
+            if (error != null)
+                throw new RuntimeException("Unable to show a control in the table", error);
+            if (stillWanted.getAsBoolean())
+                cell.setGraphic(made);
+        }));
     }
 
     default void anchorLayout(Node node) {

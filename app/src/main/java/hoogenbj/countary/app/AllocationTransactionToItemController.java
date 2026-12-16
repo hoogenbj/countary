@@ -18,7 +18,6 @@ package hoogenbj.countary.app;
 
 import hoogenbj.countary.model.*;
 import hoogenbj.countary.util.ParseUtils;
-import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.collections.transformation.FilteredList;
@@ -38,9 +37,6 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
 import java.util.function.Consumer;
 
 public class AllocationTransactionToItemController extends StackPane implements ControllerHelpers {
@@ -64,12 +60,12 @@ public class AllocationTransactionToItemController extends StackPane implements 
     private SVGPath accountTag;
     @FXML
     private Text balance;
-    private final Map<Allocation, Future<Button>> deleteButtonLookup = new HashMap<>();
     private ObservableList<AllocationHolder> listOfItems;
     private List<Allocation> allocations;
     private DataModel model;
     private Consumer<Allocation> deletedAllocation;
     private Map<Long, AllocationHolder> allocationLookup;
+    private BigDecimal transactionAmount;
 
     public static AllocationTransactionToItemController getInstance(DataModel model, List<Allocation> allocations,
                                                                     Consumer<Allocation> deletedAllocation) {
@@ -121,14 +117,11 @@ public class AllocationTransactionToItemController extends StackPane implements 
         transaction.setText(tx.description());
         accountTag.setContent(AccountTag.svgPathContent);
         accountTag.setFill(Color.web(tx.account().tagColor()));
-        BigDecimal totalAllocations = allocations.stream()
-                .map(Allocation::amount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        amount.setText(ParseUtils.formatBigDecimal(tx.amount()));
-        balance.setText(ParseUtils.formatBigDecimal(tx.amount().subtract(totalAllocations)));
+        transactionAmount = tx.amount();
         listOfItems = FXCollections.observableArrayList(allocations.stream().map(AllocationHolder::new).toList());
         allocationLookup = new HashMap<>();
         listOfItems.forEach(holder -> allocationLookup.put(holder.getAllocation().id(), holder));
+        showTotals();
         SortedList<AllocationHolder> sortedList = new SortedList<>(listOfItems, Comparator.comparing(AllocationHolder::getAmount));
         tableView.setItems(sortedList);
         tableView.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
@@ -151,18 +144,33 @@ public class AllocationTransactionToItemController extends StackPane implements 
     private Button makeButton(Allocation allocation) {
         Button btn = new Button();
         btn.getStyleClass().add("delete-button");
-        btn.setOnAction(event -> {
-            try {
-                model.deleteAllocation(allocation);
-                deletedAllocation.accept(allocation);
-                Platform.runLater(() -> {
-                    listOfItems.remove(allocationLookup.get(allocation.id()));
-                    tableView.refresh();
-                });
-            } catch (SQLException e) {
-                throw new RuntimeException("Cannot delete allocation");
-            }
-        });
+        btn.setOnAction(event -> deleteAllocation(allocation));
         return btn;
+    }
+
+    /**
+     * Deletes the allocation, and takes it out of the table and the totals at the top.
+     */
+    void deleteAllocation(Allocation allocation) {
+        try {
+            model.deleteAllocation(allocation);
+        } catch (SQLException e) {
+            throw new RuntimeException("Cannot delete allocation", e);
+        }
+        deletedAllocation.accept(allocation);
+        listOfItems.remove(allocationLookup.remove(allocation.id()));
+        showTotals();
+        tableView.refresh();
+    }
+
+    private BigDecimal totalAllocated() {
+        return listOfItems.stream()
+                .map(holder -> holder.getAllocation().amount())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private void showTotals() {
+        amount.setText(ParseUtils.formatBigDecimal(transactionAmount));
+        balance.setText(ParseUtils.formatBigDecimal(transactionAmount.subtract(totalAllocated())));
     }
 }

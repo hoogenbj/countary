@@ -21,6 +21,7 @@ import hoogenbj.countary.di.GuiceModule;
 import hoogenbj.countary.model.DataModel;
 import hoogenbj.countary.util.DbUtils;
 import javafx.application.Application;
+import javafx.application.Platform;
 import javafx.scene.image.Image;
 import javafx.stage.Stage;
 import javafx.stage.Window;
@@ -116,7 +117,24 @@ public class CountaryApp extends Application implements Thread.UncaughtException
     @Override
     public void uncaughtException(Thread t, Throwable e) {
         e.printStackTrace();
-        showError(e);
+        // Dialogs can only be shown on the UI thread, and not while it is laying out the screen, so the error is
+        // shown once the UI thread has finished what it is doing.
+        try {
+            Platform.runLater(() -> showErrorSafely(e));
+        } catch (IllegalStateException notRunning) {
+            // The UI has not started or has shut down, so the printed stack trace is all there is.
+        }
+    }
+
+    /**
+     * Shows the error, without letting a failure to show it start another round of errors.
+     */
+    private static void showErrorSafely(Throwable e) {
+        try {
+            showError(e);
+        } catch (Throwable failure) {
+            failure.printStackTrace();
+        }
     }
 
     private static void showError(Throwable e) {

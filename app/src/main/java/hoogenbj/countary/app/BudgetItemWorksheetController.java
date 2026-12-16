@@ -41,7 +41,6 @@ import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Future;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -252,32 +251,31 @@ public class BudgetItemWorksheetController implements ControllerHelpers {
         calculate.setDisable(list.size() == 0);
     }
 
-    private Future<Button> makeButtonGraphic(BudgetItemHolder holder) {
-        return CompletableFuture.supplyAsync(() -> {
-            Button btn = new Button();
-            btn.setGraphic(SVGUtils.makeDeleteIcon());
-            btn.disableProperty().bind(holder.canDeleteProperty().not());
-            btn.setOnAction(event -> {
-                try {
-                    if (model.canDeleteBudgetItem(holder.getBudgetItem())) {
-                        model.deleteBudgetItem(holder.getBudgetItem());
-                        Platform.runLater(() -> {
-                            holderLookup.remove(holder.getBudgetItem());
-                            listOfBudgetItems.remove(holder);
-                            holderMap.remove(holder.getId());
-                            // Take it out of the category and budget totals too.
-                            categoryModel.removeBudgetItem(holder);
-                            tableView.refresh();
-                        });
-                    } else {
-                        userInterface.showError("Cannot delete budget item. Remove it from all allocations first");
-                    }
-                } catch (SQLException e) {
-                    throw new RuntimeException("Cannot check whether it is safe to delete budget item or delete it");
+    private CompletableFuture<Button> makeButtonGraphic(BudgetItemHolder holder) {
+        // Quick to make, so made here on the UI thread.
+        Button btn = new Button();
+        btn.setGraphic(SVGUtils.makeDeleteIcon());
+        btn.disableProperty().bind(holder.canDeleteProperty().not());
+        btn.setOnAction(event -> {
+            try {
+                if (model.canDeleteBudgetItem(holder.getBudgetItem())) {
+                    model.deleteBudgetItem(holder.getBudgetItem());
+                    Platform.runLater(() -> {
+                        holderLookup.remove(holder.getBudgetItem());
+                        listOfBudgetItems.remove(holder);
+                        holderMap.remove(holder.getId());
+                        // Take it out of the category and budget totals too.
+                        categoryModel.removeBudgetItem(holder);
+                        tableView.refresh();
+                    });
+                } else {
+                    userInterface.showError("Cannot delete budget item. Remove it from all allocations first");
                 }
-            });
-            return btn;
+            } catch (SQLException e) {
+                throw new RuntimeException("Cannot check whether it is safe to delete budget item or delete it");
+            }
         });
+        return CompletableFuture.completedFuture(btn);
     }
 
     private void doSearch(String criteria) {

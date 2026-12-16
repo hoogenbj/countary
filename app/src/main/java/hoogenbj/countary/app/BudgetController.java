@@ -141,7 +141,7 @@ public class BudgetController implements ControllerHelpers {
         try {
             listOfBudgets = FXCollections.observableArrayList(model.getBudgets().stream()
                     .map(budget -> new BudgetHolder(budget, this::onHiddenChanged)).toList());
-            listOfBudgets.forEach(budgetHolder -> CompletableFuture.supplyAsync(() -> updateActualBalance(budgetHolder)));
+            listOfBudgets.forEach(this::loadActualBalance);
             filteredList = new FilteredList<>(listOfBudgets);
             filteredList.setPredicate(getPredicate());
             SortedList<BudgetHolder> sortedList = new SortedList<>(filteredList, Comparator.comparing(BudgetHolder::getId).reversed());
@@ -149,6 +149,25 @@ public class BudgetController implements ControllerHelpers {
         } catch (SQLException e) {
             throw new RuntimeException("Unable to load budgets", e);
         }
+    }
+
+    /**
+     * Reads the budget's balance in the background, then shows it on the UI thread. A failure goes to the error
+     * dialog.
+     */
+    private void loadActualBalance(BudgetHolder budgetHolder) {
+        Budget budget = budgetHolder.getBudget();
+        CompletableFuture.supplyAsync(() -> {
+            try {
+                return model.getActualForBudget(budget);
+            } catch (SQLException e) {
+                throw new RuntimeException("Unable to retrieve actual for budget " + budget.name(), e);
+            }
+        }).whenComplete((balance, error) -> Platform.runLater(() -> {
+            if (error != null)
+                throw new RuntimeException("Unable to show the balance of budget " + budget.name(), error);
+            budgetHolder.setBalance(balance);
+        }));
     }
 
     private BigDecimal updateActualBalance(BudgetHolder budgetHolder) {

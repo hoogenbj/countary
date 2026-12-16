@@ -101,9 +101,9 @@ public class ItemsController implements ControllerHelpers {
     private ObservableList<ItemHolder> listOfItems;
     private FilteredList<ItemHolder> filteredList;
     private boolean initDone = false;
-    private Map<Item, Future<TaggingControl>> taggingControlLookup = new ConcurrentHashMap<>();
-    private final Map<Item, Future<Button>> deleteButtonLookup = new ConcurrentHashMap<>();
-    private final Map<Item, Future<CategoryControlLite>> categoryControlLookup = new ConcurrentHashMap<>();
+    private Map<Item, CompletableFuture<TaggingControl>> taggingControlLookup = new ConcurrentHashMap<>();
+    private final Map<Item, CompletableFuture<Button>> deleteButtonLookup = new ConcurrentHashMap<>();
+    private final Map<Item, CompletableFuture<CategoryControlLite>> categoryControlLookup = new ConcurrentHashMap<>();
 
     // TaggingControl needs to share one otherwise other controls won't see new tags just added
     private ObservableList<TagHolder> tagHolderList;
@@ -194,7 +194,7 @@ public class ItemsController implements ControllerHelpers {
         tableView.getSelectionModel().getSelectedItems().addListener((ListChangeListener<ItemHolder>) c -> tagButton.setDisable(c.getList().size() <= 1));
     }
 
-    private Future<Button> makeButtonGraphic(ItemHolder itemHolder) {
+    private CompletableFuture<Button> makeButtonGraphic(ItemHolder itemHolder) {
         return deleteButtonLookup.computeIfAbsent(itemHolder.getItem(), key -> CompletableFuture.supplyAsync(() -> {
             Button btn = new Button();
             btn.setGraphic(SVGUtils.makeDeleteIcon());
@@ -230,16 +230,9 @@ public class ItemsController implements ControllerHelpers {
                 this.setText(null);
                 this.setGraphic(null);
                 if (!empty && item != null) {
-                    Future<CategoryControlLite> future = categoryControlLookup.get(item);
-                    if (future == null) {
-                        future = CompletableFuture.supplyAsync(() -> makeCategoryLiteControl(item.category()));
-                        categoryControlLookup.putIfAbsent(item, future);
-                    }
-                    try {
-                        this.setGraphic(future.get());
-                    } catch (InterruptedException | ExecutionException e) {
-                        throw new RuntimeException("Unable to get category control from future", e);
-                    }
+                    CompletableFuture<CategoryControlLite> future = categoryControlLookup.computeIfAbsent(item,
+                            key -> CompletableFuture.supplyAsync(() -> makeCategoryLiteControl(key.category())));
+                    ControllerHelpers.showWhenReady(this, future, () -> !isEmpty() && item.equals(getItem()));
                 }
             }
         };
@@ -326,16 +319,10 @@ public class ItemsController implements ControllerHelpers {
                 this.setText(null);
                 this.setGraphic(null);
                 if (!empty && item != null) {
-                    Future<TaggingControl> future = taggingControlLookup.get(item);
-                    if (future == null) {
-                        future = CompletableFuture.supplyAsync(() -> TaggingControl.getInstance(userInterface, model, Set.of(item), tagHolderList));
-                        taggingControlLookup.putIfAbsent(item, future);
-                    }
-                    try {
-                        this.setGraphic(future.get());
-                    } catch (InterruptedException | ExecutionException e) {
-                        throw new RuntimeException("Unable to get TaggingControl from Future", e);
-                    }
+                    CompletableFuture<TaggingControl> future = taggingControlLookup.computeIfAbsent(item,
+                            key -> CompletableFuture.supplyAsync(() ->
+                                    TaggingControl.getInstance(userInterface, model, Set.of(key), tagHolderList)));
+                    ControllerHelpers.showWhenReady(this, future, () -> !isEmpty() && item.equals(getItem()));
                 }
             }
         };
@@ -347,7 +334,7 @@ public class ItemsController implements ControllerHelpers {
                 new HashSet<>(tableView.getSelectionModel().getSelectedItems()));
         dialog.showAndWait().ifPresent(holders -> {
             initDone = false;
-            taggingControlLookup = new HashMap<>();
+            taggingControlLookup = new ConcurrentHashMap<>();
             loadData();
             if (searchCriteria.getText().isEmpty())
                 filteredList.setPredicate(getPredicate());

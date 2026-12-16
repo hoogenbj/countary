@@ -45,7 +45,6 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Future;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -250,28 +249,27 @@ public class TransactionController implements ControllerHelpers {
         };
     }
 
-    private Future<Button> makeButtonGraphic(TransactionHolder item) {
-        return CompletableFuture.supplyAsync(() -> {
-            Button btn = new Button();
-            btn.setGraphic(SVGUtils.makeDeleteIcon());
-            btn.disableProperty().bind(item.canDeleteProperty().not());
-            btn.setOnAction(event -> {
-                try {
-                    if (model.canDeleteTransaction(item.getTransaction())) {
-                        model.deleteTransaction(item.getTransaction());
-                        Platform.runLater(() -> {
-                            listOfTransactions.remove(holderLookup.get(item.getTransaction()));
-                            tableView.refresh();
-                        });
-                    } else {
-                        userInterface.showError("Cannot delete transaction. Remove it from all allocations first");
-                    }
-                } catch (SQLException e) {
-                    throw new RuntimeException("Cannot check whether it is safe to delete transaction or delete it");
+    private CompletableFuture<Button> makeButtonGraphic(TransactionHolder item) {
+        // Quick to make, so made here on the UI thread.
+        Button btn = new Button();
+        btn.setGraphic(SVGUtils.makeDeleteIcon());
+        btn.disableProperty().bind(item.canDeleteProperty().not());
+        btn.setOnAction(event -> {
+            try {
+                if (model.canDeleteTransaction(item.getTransaction())) {
+                    model.deleteTransaction(item.getTransaction());
+                    Platform.runLater(() -> {
+                        listOfTransactions.remove(holderLookup.get(item.getTransaction()));
+                        tableView.refresh();
+                    });
+                } else {
+                    userInterface.showError("Cannot delete transaction. Remove it from all allocations first");
                 }
-            });
-            return btn;
+            } catch (SQLException e) {
+                throw new RuntimeException("Cannot check whether it is safe to delete transaction or delete it");
+            }
         });
+        return CompletableFuture.completedFuture(btn);
     }
 
     private TableRow<TransactionHolder> makeRow(TableView<TransactionHolder> tableView) {
@@ -312,6 +310,7 @@ public class TransactionController implements ControllerHelpers {
             protected void updateItem(Account item, boolean empty) {
                 super.updateItem(item, empty);
                 if (item == null || empty) {
+                    setText(null);
                     setGraphic(null);
                 } else {
                     setText(Account.toKeyValue(item).key());
