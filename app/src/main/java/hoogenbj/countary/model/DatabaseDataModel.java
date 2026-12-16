@@ -295,10 +295,10 @@ public class DatabaseDataModel implements DataModel {
         String subQuery = "(select count(*)>0 from allocation a where a.transactionId=t.id)";
         String where;
         if (showCompleted) {
-            where = String.format("where t.accountId = ? and idx.%s match %s limit %d", what, currentCriteria, MAX_TRANSACTION_ROWS);
+            where = String.format("where t.accountId = ? and idx.%s match %s %s", what, currentCriteria, mostRecentFirst());
         } else {
-            where = String.format("where t.accountId = ? and t.allocated = false and idx.%s match %s limit %d",
-                    what, currentCriteria, MAX_TRANSACTION_ROWS);
+            where = String.format("where t.accountId = ? and t.allocated = false and idx.%s match %s %s",
+                    what, currentCriteria, mostRecentFirst());
         }
         String query = String.format("select t.id, t.posting_date, t.txdate, t.amount, t.balance, t.description, t.hash, " +
                 "t.allocated, t.manual, %s " +
@@ -331,6 +331,33 @@ public class DatabaseDataModel implements DataModel {
         }
     }
 
+    /**
+     * Limits a transactions query to the most recent {@link hoogenbj.countary.util.DbUtils#MAX_TRANSACTION_ROWS}
+     * rows: latest posting date first, and the most recently imported first on the same day. The table sorts the
+     * rows for display itself, so this only decides which rows are retrieved.
+     */
+    private static String mostRecentFirst() {
+        return String.format("order by t.posting_date desc, t.id desc limit %d", MAX_TRANSACTION_ROWS);
+    }
+
+    @Override
+    public List<BigDecimal> getUnallocatedAmounts(Account account) throws SQLException {
+        String query = "select amount from transactions where accountId = ? and allocated = false";
+        List<BigDecimal> amounts = new ArrayList<>();
+        try (Connection connection = DriverManager.getConnection(settings.getDatabaseUrl(), connectionProperties);
+             PreparedStatement statement = connection.prepareStatement(query)) {
+            statement.setLong(1, account.id());
+            try (ResultSet rs = statement.executeQuery()) {
+                while (rs.next()) {
+                    BigDecimal amount = rs.getBigDecimal(1);
+                    if (amount != null)
+                        amounts.add(amount);
+                }
+            }
+        }
+        return amounts;
+    }
+
     @Override
     public List<Transaction> getTransactions(Account account, boolean showCompletedAlso) throws SQLException {
         List<Transaction> transactionList = new ArrayList<>();
@@ -338,10 +365,10 @@ public class DatabaseDataModel implements DataModel {
         String query = null;
         if (showCompletedAlso)
             query = String.format("select id, posting_date, txdate, amount, balance, description, hash, allocated, manual, %s " +
-                    "from transactions t where accountId = ? order by id limit %d", subQuery, MAX_TRANSACTION_ROWS);
+                    "from transactions t where accountId = ? %s", subQuery, mostRecentFirst());
         else
             query = String.format("select id, posting_date, txdate, amount, balance, description, hash, allocated, manual, %s " +
-                    "from transactions t where accountId = ? and allocated = false order by id limit %d", subQuery, MAX_TRANSACTION_ROWS);
+                    "from transactions t where accountId = ? and allocated = false %s", subQuery, mostRecentFirst());
         try (Connection connection = DriverManager.getConnection(settings.getDatabaseUrl(), connectionProperties);
              PreparedStatement statement = connection.prepareStatement(query)) {
             statement.setLong(1, account.id());

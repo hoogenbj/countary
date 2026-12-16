@@ -50,7 +50,15 @@ public interface DataModel {
 
     Account getAccount(Long accountId) throws SQLException;
 
+    /**
+     * The most recent transactions of the account, at most {@link hoogenbj.countary.util.DbUtils#MAX_TRANSACTION_ROWS}.
+     */
     List<Transaction> getTransactions(Account account, boolean showCompletedAlso) throws SQLException;
+
+    /**
+     * The amounts of all the account's unallocated transactions, without the row limit of {@link #getTransactions}.
+     */
+    List<BigDecimal> getUnallocatedAmounts(Account account) throws SQLException;
 
     Account createAccount(Account account) throws SQLException;
 

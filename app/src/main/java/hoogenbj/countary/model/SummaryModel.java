@@ -94,13 +94,12 @@ public class SummaryModel {
 
     private void updateForAccount(Account account) {
         try {
-            List<Transaction> transactions = dataModel.getTransactions(account, false);
-            BigDecimal sumDebits = transactions.stream()
-                    .map(Transaction::amount)
+            // All unallocated amounts: the transaction list is capped, so the totals can't be taken from it.
+            List<BigDecimal> amounts = dataModel.getUnallocatedAmounts(account);
+            BigDecimal sumDebits = amounts.stream()
                     .filter(amount -> amount.signum() == -1)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
-            BigDecimal sumCredits = transactions.stream()
-                    .map(Transaction::amount)
+            BigDecimal sumCredits = amounts.stream()
                     .filter(amount -> amount.signum() == 1)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             BigDecimal balance = sumDebits.add(sumCredits);
