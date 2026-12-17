@@ -3,7 +3,7 @@
  */
 plugins {
     id 'org.openjfx.javafxplugin' version '0.1.0'
-    id 'org.beryx.jlink' version '3.0.1'
+    id 'org.beryx.jlink' version '4.2.0'
     id 'application'
 }
 
@@ -58,39 +58,37 @@ application {
 ext.os = org.gradle.internal.os.OperatingSystem.current()
 
 jlink {
-    options = ['--compress', '2', '--no-header-files', '--no-man-pages', '--ignore-signing-information']
+    // Package with the JDK the app is compiled and tested with, not whatever JAVA_HOME points to.
+    javaHome = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+            .get().metadata.installationPath.asFile.absolutePath
+    options = ['--compress', 'zip-6', '--no-header-files', '--no-man-pages', '--ignore-signing-information']
     launcher {
         name = 'Countary'
         jvmArgs = [nativeAccessForJavaFX]
     }
     jpackage {
+        // Options for every platform, after the platform's own.
+        def commonInstallerOptions = ['--name', 'Countary',
+                                      '--vendor', 'Johan Hoogenboezem',
+                                      '--dest', 'product',
+                                      '--verbose',
+                                      '--app-version', "$version",
+                                      '--license-file', '../LICENSE',
+                                      '--copyright', 'JA Hoogenboezem 2023-2027',
+                                      '--description', 'Countary - an opinionated budgeting program']
         if (os.macOsX) {
             installerType = "dmg"
             outputDir = 'my-packaging'
             imageOptions = ['--icon', 'src/main/resources/hoogenbj/countary/app/countary.icns']
             installerOptions = ['--mac-package-identifier', "hoogenbj.Countary",
-                                '--mac-package-name', "Countary"
-            ]
+                                '--mac-package-name', "Countary"] + commonInstallerOptions
         } else if (os.windows) {
             installerType = "msi"
             imageOptions = ['--icon', 'src/main/resources/hoogenbj/countary/app/countary.ico']
             installerOptions = ['--win-per-user-install', '--win-dir-chooser', '--win-menu',
-                                '--win-upgrade-uuid', 'c7d18706-9e31-4cf0-a5b1-bc5ed34b4315']
+                                '--win-upgrade-uuid', 'c7d18706-9e31-4cf0-a5b1-bc5ed34b4315'] + commonInstallerOptions
+        } else {
+            installerOptions = commonInstallerOptions
         }
-        installerOptions += '--name'
-        installerOptions += 'Countary'
-        installerOptions += '--vendor'
-        installerOptions += 'Johan Hoogenboezem'
-        installerOptions += '--dest'
-        installerOptions += "product"
-        installerOptions += '--verbose'
-        installerOptions += '--app-version'
-        installerOptions += "$version"
-        installerOptions += '--license-file'
-        installerOptions += '../LICENSE'
-        installerOptions += '--copyright'
-        installerOptions += 'JA Hoogenboezem 2023-2027'
-        installerOptions += '--description'
-        installerOptions += "Countary - an opinionated budgeting program"
     }
 }
