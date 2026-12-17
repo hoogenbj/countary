@@ -63,6 +63,54 @@ public class DbUtils {
             return !dbFileNotFound(dbUrl);
     }
 
+    /**
+     * The database to start with: the one used last time if it is still there, otherwise one the user opens or
+     * creates. Returns null if the user chooses not to open one.
+     * <p>
+     * Nothing is opened before the file is known to exist: SQLite creates an empty file for a missing one, which
+     * would then look like a very old database needing migration, every time the app starts. Cancelling a file
+     * chooser goes back to the choice, and a file that isn't a Countary database is refused.
+     */
+    public static String chooseDatabaseAtStartup(Settings settings, UserInterface userInterface, DataModel model) {
+        String dbUrl = settings.getDatabaseUrl();
+        if (validUrl(dbUrl)) {
+            settings.setDatabasePath(databasePath(dbUrl));
+            if (isCountaryDatabase(model))
+                return dbUrl;
+            userInterface.showWarning(String.format("%s is not a Countary database. Please choose another.",
+                    databasePath(dbUrl)));
+        }
+        while (true) {
+            boolean chosen;
+            switch (userInterface.chooseDB()) {
+                case "Open Database" -> chosen = openDatabase(settings, userInterface);
+                case "Open Demo Database" -> chosen = openDemoDatabase(settings, userInterface, model);
+                case "Create New Database" -> chosen = createDatabase(settings, userInterface, model);
+                default -> {
+                    return null; // "Nothing", or the dialog was closed
+                }
+            }
+            if (!chosen)
+                continue; // the file chooser was cancelled, or it failed (and said why): choose again
+            if (isCountaryDatabase(model))
+                return settings.getDatabaseUrl();
+            userInterface.showWarning(String.format("%s is not a Countary database. Please choose another.",
+                    settings.getDatabasePath()));
+        }
+    }
+
+    /**
+     * Whether the current database has Countary's tables. An empty file, or a file that isn't a database, doesn't.
+     * Version 1 databases have them too, so they can still be migrated.
+     */
+    static boolean isCountaryDatabase(DataModel model) {
+        try {
+            return model.tableExists("account");
+        } catch (SQLException e) {
+            return false;
+        }
+    }
+
     public static boolean openDatabase(Settings settings, UserInterface userInterface) {
         String filePath = userInterface.openDatabaseFile();
         if (filePath != null) {

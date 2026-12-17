@@ -25,7 +25,7 @@ import javafx.stage.Window;
 import java.io.IOException;
 import java.util.Objects;
 
-public class ChangeColorDlgController extends Dialog<Color> {
+public class ChangeColorDlgController extends Dialog<Color> implements ControllerHelpers {
     @FXML
     private ColorPicker colorPicker;
     private Color selected;
@@ -65,6 +65,8 @@ public class ChangeColorDlgController extends Dialog<Color> {
     }
 
     private void initControls() {
+        // Custom colours are shared with the other colour pickers and kept in the settings.
+        manageCustomColors(CountaryApp.injector.getInstance(Settings.class), colorPicker);
         colorPicker.setValue(selected);
     }
 }

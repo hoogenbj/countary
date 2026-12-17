@@ -31,7 +31,8 @@ import java.sql.SQLException;
 
 public class CountaryApp extends Application implements Thread.UncaughtExceptionHandler {
 
-    private static final int DBVERSION = 2;
+    // Also the version that database.sql creates, in its db_version table.
+    static final int DBVERSION = 2;
     public static Window OWNER_WINDOW = null;
     public static Injector injector;
 
@@ -44,6 +45,7 @@ public class CountaryApp extends Application implements Thread.UncaughtException
 
     @Override
     public void start(Stage stage) {
+        PopupOwnedWindowFocus.install();
         UserInterface userInterface = injector.getInstance(UserInterface.class);
         DataModel model = injector.getInstance(DataModel.class);
         try {
@@ -92,21 +94,7 @@ public class CountaryApp extends Application implements Thread.UncaughtException
     }
 
     private String getOrSetDatabaseUrl(DataModel model, Settings settings, UserInterface userInterface) {
-        String dbUrl = settings.getDatabaseUrl();
-        if (!DbUtils.validUrl(dbUrl)) {
-            String choice = userInterface.chooseDB();
-            switch (choice) {
-                case "Open Database" -> DbUtils.openDatabase(settings, userInterface);
-                case "Open Demo Database" -> DbUtils.openDemoDatabase(settings, userInterface, model);
-                case "Create New Database" -> DbUtils.createDatabase(settings, userInterface, model);
-                default -> {
-                }
-            }
-            return settings.getDatabaseUrl();
-        } else {
-            settings.setDatabasePath(DbUtils.databasePath(dbUrl));
-        }
-        return dbUrl;
+        return DbUtils.chooseDatabaseAtStartup(settings, userInterface, model);
     }
 
 
