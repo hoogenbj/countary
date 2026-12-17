@@ -43,6 +43,7 @@ dependencies {
 // JavaFX loads its native libraries, which Java 24 and later warn about unless native access is enabled.
 // The app runs JavaFX as the javafx.graphics module; the tests run it from the classpath (ALL-UNNAMED).
 def nativeAccessForJavaFX = '--enable-native-access=javafx.graphics'
+def nativeAccessForSqlite = '--enable-native-access=org.xerial.sqlitejdbc'
 
 test {
     useJUnitPlatform()
@@ -52,7 +53,7 @@ test {
 application {
     mainModule.set('hoogenbj.countary')
     mainClass.set('hoogenbj.countary.app.CountaryApp')
-    applicationDefaultJvmArgs = [nativeAccessForJavaFX]
+    applicationDefaultJvmArgs = [nativeAccessForJavaFX, nativeAccessForSqlite]
 }
 
 ext.os = org.gradle.internal.os.OperatingSystem.current()
@@ -64,7 +65,7 @@ jlink {
     options = ['--compress', 'zip-6', '--no-header-files', '--no-man-pages', '--ignore-signing-information']
     launcher {
         name = 'Countary'
-        jvmArgs = [nativeAccessForJavaFX]
+        jvmArgs = [nativeAccessForJavaFX, nativeAccessForSqlite]
     }
     jpackage {
         // Options for every platform, after the platform's own.
